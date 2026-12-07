@@ -1,7 +1,7 @@
 {
   "name": "Budget Cocon",
   "short_name": "Budget Cocon",
-  "description": "Le budget douillet du foyer : reste à vivre, charges, crédits et budgets, même hors connexion",
+  "description": "Le budget du foyer",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",
