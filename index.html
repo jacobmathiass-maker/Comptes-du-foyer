@@ -413,12 +413,17 @@ const SEUIL_ETAL=200, FOIS=[2,3,4,5,6,10,12];
 // Échéances : parts égales sans frais, ou au TAEG, calculées au jour près entre l'achat et chaque prélèvement
 // (méthode actuarielle du TAEG : capital = somme des mensualités actualisées à (1+TAEG)^(jours/365))
 function datesEcheances(premier,n){ return Array.from({length:n},(_,k)=>plusMois(premier,k)); }
-function echeances(mt,n,taux=0,achat=aujourdhui(),premier=achat){
+function echeances(mt,n,taux=0,achat=aujourdhui(),premier=achat,mens=0){
+  if(mens>0){ const par=r2(mens); return {par,premiere:par,total:r2(par*n),cout:r2(par*n-mt)}; } // mensualité tapée à la main
   if(taux>0){ const s=datesEcheances(premier,n).reduce((a,d)=>a+Math.pow(1+taux/100,-Math.max(0,(d-achat)/864e5)/365),0), par=r2(mt/s);
     return {par,premiere:par,total:r2(par*n),cout:r2(par*n-mt)}; }
   const par=Math.floor(mt/n*100)/100; return {par,premiere:r2(mt-par*(n-1)),total:mt,cout:0}; }
-function etaler(c,{montant:mt,libelle,categorie,date,fois:n,taux=0,premier}){
-  const achat=dateDe(iso(new Date(date))), p1=premier&&dateDe(premier)>achat?dateDe(premier):achat, {par,premiere,total}=echeances(mt,n,taux,achat,p1);
+// TAEG qui correspond à une mensualité donnée (recherche par dichotomie)
+function taegDe(mt,n,achat,p1,par){ if(par*n<=mt+0.005) return 0; const ds=datesEcheances(p1,n), v=t=>mt/ds.reduce((a,d)=>a+Math.pow(1+t/100,-Math.max(0,(d-achat)/864e5)/365),0);
+  let lo=0,hi=500; for(let k=0;k<60;k++){ const m=(lo+hi)/2; v(m)<par?lo=m:hi=m; } return Math.round(lo*100)/100; }
+function etaler(c,{montant:mt,libelle,categorie,date,fois:n,taux=0,premier,mens=0}){
+  const achat=dateDe(iso(new Date(date))), p1=premier&&dateDe(premier)>achat?dateDe(premier):achat, {par,premiere,total}=echeances(mt,n,taux,achat,p1,mens);
+  if(mens>0) taux=taegDe(mt,n,achat,p1,r2(mens));
   const tout=p1>aujourdhui(); // 1er prélèvement plus tard : rien n'est déduit aujourd'hui
   const r={id:uid(),type:"depense",compteId:c.id,libelle,categorie:"etalement",montant:par,freq:"mois",prochaine:iso(tout?p1:plusMois(p1,1)),fin:iso(plusMois(p1,n-1)),versId:"",cree:new Date().toISOString(),
     etale:{total,achat:mt,taux,fois:n,cat:categorie,deja:tout?0:1,premier:iso(p1)}};
@@ -436,6 +441,7 @@ function champsDep(o,auj){
       ${o?(o.etaleId&&F.reguliers.some(r=>r.id===o.etaleId)?`<p class="hint" style="margin-top:-6px">📆 1re échéance d'un paiement étalé : les suivantes sont dans <b>Budget › Paiements étalés</b>.</p>`:""):`<div id="z-etal" class="etal" hidden><label class="chk"><input type="checkbox" id="d-etal"> 📆 Payer en plusieurs fois</label>
         <div id="z-fois" hidden><div class="fld" style="margin:8px 0 4px"><label for="d-fois">Nombre de fois</label><select id="d-fois">${FOIS.map(n=>`<option value="${n}" ${n===3?"selected":""}>${n} fois</option>`).join("")}</select></div>
           <div class="fld" style="margin:0 0 6px"><label for="d-taux">TAEG (%)</label><input id="d-taux" inputmode="decimal" placeholder="0"><span class="hint">Le TAEG indiqué par la banque (ex : 9,71). Mettez <b>0</b> si vous payez en plusieurs fois sans frais.</span></div>
+          <div class="fld" style="margin:0 0 6px"><label for="d-mens">Mensualité</label><input id="d-mens" inputmode="decimal" placeholder="0,00"><span class="hint" id="d-mens-txt"></span></div>
           <div class="fld" style="margin:0 0 6px"><label for="d-prem">1er prélèvement le</label><input id="d-prem" type="date"><span class="hint">Laissez la date du jour si la 1re échéance est payée maintenant.</span></div>
           <p class="hint" id="d-etal-txt" style="margin:0"></p></div></div>`}
       <div class="chips" role="radiogroup" aria-label="Catégorie" id="d-chips">${chipsDep(CATS,k0)}</div>
@@ -454,11 +460,19 @@ function lierFormDep(f,o,auj,apres){
     z.hidden=!(s==="depense"&&mt>SEUIL_ETAL); const on=!z.hidden&&f["d-etal"].checked; f.querySelector("#z-fois").hidden=!on;
     if(on){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), achat=dateDe(f["d-date"].value||iso(aujourdhui())), c=F.comptes.find(x=>x.id===f["d-cpt"].value);
       if(!f["d-prem"].value||f["d-prem"].value<iso(achat)) f["d-prem"].value=iso(achat); f["d-prem"].min=iso(achat);
-      const p1=dateDe(f["d-prem"].value), {par,premiere,total,cout}=echeances(mt,n,tx,achat,p1), fin=plusMois(p1,n-1), maint=iso(p1)===iso(aujourdhui());
+      const p1=dateDe(f["d-prem"].value), manuel=f.dataset.mensManuel==="1", mm=manuel?lireMontant(f["d-mens"].value):0;
+      const {par,premiere,total,cout}=echeances(mt,n,tx,achat,p1,manuel&&mm>0?mm:0), fin=plusMois(p1,n-1), maint=iso(p1)===iso(aujourdhui());
       f.querySelector("#d-etal-txt").innerHTML=`${n} × <b>${montant(par,c.devise)}</b>${premiere!==par?` (1re : ${montant(premiere,c.devise)})`:""} : ${maint?"la 1re aujourd'hui, puis":`la 1re le <b>${dateTxt(p1)}</b>, puis`} le ${p1.getDate()} de chaque mois jusqu'au ${dateTxt(fin)}.${cout>0?`<br>Total payé <b>${montant(total,c.devise)}</b>, dont <b>${montant(cout,c.devise)}</b> d'intérêts.`:""}`;
+      // Mensualité et TAEG liés : calculée avec le TAEG, ou tapée à la main (le TAEG correspondant est alors affiché)
+      const mt2=f.querySelector("#d-mens-txt");
+      if(!manuel){ f["d-mens"].value=String(par.toFixed(2)).replace(".",","); mt2.innerHTML=`Calculée ${tx>0?`avec le TAEG de ${String(tx).replace(".",",")} %`:"sans frais"}. Vous pouvez taper celle de votre banque.`; }
+      else if(!(mm>0)){ mt2.innerHTML=`Tapez la mensualité de votre banque. <button type="button" class="btn ghost petit" id="b-recalc" style="padding:2px 6px">↺ Recalculer</button>`; f.querySelector("#b-recalc").onclick=()=>{ f.dataset.mensManuel=""; majEtal(); }; }
+      else { const tg=taegDe(mt,n,achat,p1,r2(mm)); mt2.innerHTML=(mm*n<mt-0.005?`<span style="color:var(--bad)">Attention : ${n} × ${montant(mm,c.devise)} fait moins que le prix (${montant(mt,c.devise)}).</span>`:`Saisie à la main · ${tg>0?`TAEG correspondant ≈ <b>${String(tg).replace(".",",")} %</b>`:"sans intérêts"}.`)+` <button type="button" class="btn ghost petit" id="b-recalc" style="padding:2px 6px">↺ Recalculer</button>`;
+        f.querySelector("#b-recalc").onclick=()=>{ f.dataset.mensManuel=""; majEtal(); }; }
       btn.textContent=`Payer en ${n} fois`; } else if(!o&&s==="depense") btn.textContent="Ajouter la dépense"; };
   f.querySelectorAll("[name=d-sens]").forEach(x=>x.onchange=maj);
-  if(f.querySelector("#z-etal")){ f["d-mt"].addEventListener("input",majEtal); f["d-etal"].onchange=majEtal; f["d-fois"].onchange=majEtal; f["d-taux"].addEventListener("input",majEtal); f["d-prem"].addEventListener("change",majEtal); f["d-date"].addEventListener("change",majEtal); f["d-cpt"].addEventListener("change",majEtal); }
+  if(f.querySelector("#z-etal")){ f["d-mt"].addEventListener("input",majEtal); f["d-etal"].onchange=majEtal; f["d-fois"].onchange=majEtal; f["d-taux"].addEventListener("input",()=>{ f.dataset.mensManuel=""; majEtal(); });
+    f["d-mens"].addEventListener("input",()=>{ f.dataset.mensManuel="1"; majEtal(); }); f["d-prem"].addEventListener("change",majEtal); f["d-date"].addEventListener("change",majEtal); f["d-cpt"].addEventListener("change",majEtal); }
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
     const type=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
     const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
@@ -466,7 +480,9 @@ function lierFormDep(f,o,auj,apres){
     const CATS=type==="rentree"?CATS_ENTREE:CATS_JOUR, garde=o&&iso(new Date(o.date))===d;
     const quand=garde?o.date:d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
     const lib=f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1];
-    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), res=etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n,taux:tx,premier:f["d-prem"].value}); enregistrer(); apres(type,mt,c,d,n,res); return; }
+    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked&&f.dataset.mensManuel==="1"){ const mm=lireMontant(f["d-mens"].value), n=+f["d-fois"].value;
+      if(!(mm>0)||mm*n<mt-0.005){ err.textContent=!(mm>0)?"Indiquez la mensualité, ou touchez « Recalculer ».":`${n} × la mensualité fait moins que le prix : vérifiez le montant.`; err.hidden=false; return; } }
+    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), res=etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n,taux:tx,premier:f["d-prem"].value,mens:f.dataset.mensManuel==="1"?Math.max(0,lireMontant(f["d-mens"].value)||0):0}); enregistrer(); apres(type,mt,c,d,n,res); return; }
     if(o) retirerDepense(o);
     const nv=ajouterDepense(c,{type,montant:r2(mt),libelle:lib,categorie:cat,date:quand});
     if(o?.etaleId){ nv.etaleId=o.etaleId; const r=F.reguliers.find(x=>x.id===o.etaleId); if(r) r.etale.depId=nv.id; }
