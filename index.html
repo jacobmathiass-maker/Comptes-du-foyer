@@ -117,6 +117,10 @@ select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6p
 .reste{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent);color:var(--accent-text);font-weight:700}.reste b{font-size:22px}
 .reste.niv-bas{background:var(--warn)}.reste.niv-neg{background:var(--bad)}
 .avance-d{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.ligne.fait{opacity:.7}
+.lib-zone{display:flex;gap:6px}.lib-zone input{flex:1;min-width:0}.lib-zone .btn{padding:0 14px;font-size:16px}
+.lib-liste{margin-top:6px;border:1px solid var(--line);border-radius:12px;background:var(--surface);max-height:260px;overflow:auto}
+.lib-it{display:flex;border-bottom:1px solid var(--line)}.lib-it:last-child{border-bottom:0}.lib-it button{border:0;background:none;color:var(--text);font:inherit;padding:11px 12px;text-align:left;cursor:pointer}
+.lib-it button[data-l]{flex:1}.lib-it .lib-x{color:var(--muted);padding:11px 14px}.lib-it button:focus-visible{outline:3px solid var(--accent);outline-offset:-3px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}
 .chip input{position:absolute;opacity:0;pointer-events:none}
 .chip span{display:inline-block;padding:7px 11px;border:1px solid var(--line);border-radius:999px;font-size:14px;cursor:pointer;background:var(--surface)}
@@ -618,13 +622,39 @@ function champsDep(o,auj){
           <div class="fld" style="margin:0 0 6px"><label for="d-prem">1er prélèvement le</label><input id="d-prem" type="date"><span class="hint">Laissez la date du jour si la 1re échéance est payée maintenant.</span></div>
           <p class="hint" id="d-etal-txt" style="margin:0"></p></div></div>`}
       <div class="chips" role="radiogroup" aria-label="Catégorie" id="d-chips">${chipsDep(CATS,k0)}</div>
-      <div class="fld"><label for="d-lib">Détail${o?"":" (facultatif)"}</label><input id="d-lib" maxlength="40" value="${o?h(o.libelle):""}" placeholder="${sens==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…"}"></div>
+      <div class="fld"><label for="d-lib">Détail${o?"":" (facultatif)"}</label><div class="lib-zone"><input id="d-lib" maxlength="40" autocomplete="off" value="${o?h(o.libelle):""}" placeholder="${sens==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…"}" aria-controls="d-lib-liste"><button type="button" class="btn" id="d-lib-btn" aria-label="Choisir un détail enregistré" aria-expanded="false">▾</button></div>
+        <div id="d-lib-liste" class="lib-liste" hidden></div></div>
       <div class="row2"><div class="fld" style="flex:1.4"><label for="d-cpt" id="l-cpt">${sens==="rentree"?"Arrive sur":"Payé avec"}</label><select id="d-cpt">${F.comptes.map(c=>`<option value="${c.id}" ${c.id===(o?o.compteId:compteParDefautDep().id)?"selected":""}>${h(c.nom)}</option>`).join("")}</select></div>
         <div class="fld" style="flex:1"><label for="d-date">Date</label><input id="d-date" type="date" value="${o?iso(new Date(o.date)):auj}" max="${auj}"></div></div>`;
 }
+// Détails enregistrés (Intermarché, Coop…) par catégorie : ceux qu'on tape sont gardés et proposés ensuite
+const LIB_DEFAUT={courses:["Intermarché","Coop","Migros","Carrefour","Leclerc","Lidl","Aldi","Super U","Auchan"],essence:["Total","Esso","BP","Intermarché","Leclerc","Carrefour"],resto:["Boulangerie","McDonald's","Uber Eats","Kebab"],sante:["Pharmacie","Médecin","Dentiste"],maison:["Ikea","Leroy Merlin","Action","B&M"],loisirs:["Cinéma"],shopping:["Amazon","Vinted","Action"],jeux:["Jeu à gratter","Loto"],vente:["Vinted","Leboncoin"]};
+const cle=t=>t.toLocaleLowerCase("fr").normalize("NFD").replace(/[̀-ͯ]/g,"");
+function libellesDe(cat){ const vus=new Set(), res=[], sup=new Set((F.libellesSuppr?.[cat]||[]).map(cle)), noms=new Set([...Object.values(CATS_JOUR),...Object.values(CATS_ENTREE)].map(x=>cle(x[1])));
+  const ajout=l=>{ const k=cle(l||""); if(!k||vus.has(k)||sup.has(k)||noms.has(k)) return; vus.add(k); res.push(l); };
+  (F.libelles?.[cat]||[]).forEach(ajout);
+  F.operations.filter(o=>estJour(o)&&o.categorie===cat).sort((a,b)=>new Date(b.date)-new Date(a.date)).forEach(o=>ajout(o.libelle.replace(/ \(1\/\d+\)$/,"")));
+  (LIB_DEFAUT[cat]||[]).forEach(ajout); return res; }
+function memoLibelle(cat,l){ const k=cle(l); if(!k) return; F.libelles=F.libelles||{}; F.libelles[cat]=[l,...(F.libelles[cat]||[]).filter(x=>cle(x)!==k)].slice(0,30);
+  if(F.libellesSuppr?.[cat]) F.libellesSuppr[cat]=F.libellesSuppr[cat].filter(x=>cle(x)!==k); }
+function oublierLibelle(cat,l){ const k=cle(l); F.libelles=F.libelles||{}; F.libelles[cat]=(F.libelles[cat]||[]).filter(x=>cle(x)!==k);
+  F.libellesSuppr=F.libellesSuppr||{}; F.libellesSuppr[cat]=[...(F.libellesSuppr[cat]||[]).filter(x=>cle(x)!==k),l]; }
 const chipsDep=(CATS,sel)=>Object.entries(CATS).map(([k,[i,t]])=>`<label class="chip"><input type="radio" name="d-cat" value="${k}" ${k===sel?"checked":""}><span>${i} ${t}</span></label>`).join("");
 function lierFormDep(f,o,auj,apres){
   const err=f.querySelector("#err"), btn=f.querySelector("button.pri");
+  // Menu déroulant des détails enregistrés pour la catégorie choisie
+  const liste=f.querySelector("#d-lib-liste"), bl=f.querySelector("#d-lib-btn"), catSel=()=>f.querySelector("[name=d-cat]:checked")?.value;
+  const fermer=()=>{ liste.hidden=true; bl.setAttribute("aria-expanded","false"); };
+  const ouvrir=(tout)=>{ const cat=catSel(), q=cle(f["d-lib"].value.trim()), ls=libellesDe(cat).filter(l=>tout||!q||cle(l).includes(q)).slice(0,12);
+    if(!ls.length){ liste.innerHTML=tout?'<p class="hint" style="margin:6px 10px">Rien d’enregistré pour cette catégorie : tapez le détail, il sera gardé pour la prochaine fois.</p>':""; liste.hidden=!tout; bl.setAttribute("aria-expanded",String(tout)); return; }
+    liste.innerHTML=ls.map(l=>`<div class="lib-it"><button type="button" data-l="${h(l)}">${h(l)}</button><button type="button" class="lib-x" data-x="${h(l)}" aria-label="Oublier ${h(l)}">✕</button></div>`).join("");
+    liste.hidden=false; bl.setAttribute("aria-expanded","true");
+    liste.querySelectorAll("[data-l]").forEach(b=>b.onclick=()=>{ f["d-lib"].value=b.dataset.l; fermer(); });
+    liste.querySelectorAll("[data-x]").forEach(b=>b.onclick=e=>{ e.stopPropagation(); oublierLibelle(catSel(),b.dataset.x); enregistrer(); ouvrir(tout); }); };
+  bl.onclick=e=>{ e.stopPropagation(); liste.hidden?ouvrir(true):fermer(); };
+  f["d-lib"].addEventListener("input",()=>ouvrir(false)); f["d-lib"].addEventListener("focus",()=>{ if(!f["d-lib"].value) ouvrir(false); });
+  f.querySelector("#d-chips").addEventListener("change",()=>{ if(!liste.hidden) ouvrir(true); });
+  f.addEventListener("click",e=>{ if(!liste.hidden&&!e.target.closest(".lib-zone")&&!e.target.closest("#d-lib-liste")) fermer(); });
   const maj=()=>{ const s=f.querySelector("[name=d-sens]:checked").value, CATS=s==="rentree"?CATS_ENTREE:CATS_JOUR;
     f.querySelector("#d-chips").innerHTML=chipsDep(CATS,Object.keys(CATS)[0]); f["d-mt"].className="gros-champ "+s;
     f.querySelector("#l-cpt").textContent=s==="rentree"?"Arrive sur":"Payé avec"; f["d-lib"].placeholder=s==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…";
@@ -652,7 +682,7 @@ function lierFormDep(f,o,auj,apres){
     if(pb){ err.textContent=pb; err.hidden=false; return; }
     const CATS=type==="rentree"?CATS_ENTREE:CATS_JOUR, garde=o&&iso(new Date(o.date))===d;
     const quand=garde?o.date:d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
-    const lib=f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1];
+    const lib=f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1]; if(f["d-lib"].value.trim()) memoLibelle(cat,lib);
     if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked&&f.dataset.mensManuel==="1"){ const mm=lireMontant(f["d-mens"].value), n=+f["d-fois"].value;
       if(!(mm>0)||mm*n<mt-0.005){ err.textContent=!(mm>0)?"Indiquez la mensualité, ou touchez « Recalculer ».":`${n} × la mensualité fait moins que le prix : vérifiez le montant.`; err.hidden=false; return; } }
     if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), res=etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n,taux:tx,premier:f["d-prem"].value,mens:f.dataset.mensManuel==="1"?Math.max(0,lireMontant(f["d-mens"].value)||0):0}); enregistrer(); apres(type,mt,c,d,n,res); return; }
