@@ -113,6 +113,10 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .barre-comptes .grow{flex:1}
 select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-width:120px}
 .btn.petit{padding:6px 10px;font-size:13px;border-radius:10px}
+.fleches{display:flex;flex-direction:column;gap:4px}
+.fleches .btn{padding:4px 12px;font-size:14px;line-height:1;border-radius:8px}
+.fleches .btn:disabled{opacity:.3}
+.carte-compte.range{cursor:default}
 .avatar.xs{width:18px;height:18px;font-size:10px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion: no-preference){ .secoue{animation:secoue .35s} @keyframes secoue{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}} }
@@ -368,26 +372,42 @@ const niveau=v=>v<-0.004?"neg":v<SEUIL_BAS?"bas":"ok";
 const dateTxt=d=>d.toLocaleDateString("fr-FR",{day:"numeric",month:"long"})+(d.getFullYear()!==new Date().getFullYear()?" "+d.getFullYear():"");
 // Les comptes s'affichent sur l'accueil
 function ecranComptes(){ ecranAccueil(); }
+let rangement=false;
+function comptesTries(){
+  // Ordre choisi par l'utilisateur s'il en a défini un, sinon : communs d'abord, puis par membre
+  if(F.ordreLibre) return F.comptes.slice();
+  const ordre=c=>{ const p=membre(c.proprio)?c.proprio:"commun"; return p==="commun"?-1:F.membres.findIndex(m=>m.id===p); };
+  return F.comptes.map((c,i)=>[c,i]).sort((a,b)=>ordre(a[0])-ordre(b[0])||a[1]-b[1]).map(x=>x[0]);
+}
+function deplacerCompte(id,d){
+  const cs=comptesTries(), i=cs.findIndex(c=>c.id===id), j=i+d;
+  if(i<0||j<0||j>=cs.length) return;
+  [cs[i],cs[j]]=[cs[j],cs[i]]; F.comptes=cs; F.ordreLibre=true; enregistrer();
+}
 function blocComptes(){
   // Un compte = une carte (classés : communs d'abord, puis par membre)
-  const ordre=c=>{ const p=membre(c.proprio)?c.proprio:"commun"; return p==="commun"?-1:F.membres.findIndex(m=>m.id===p); };
-  const cs=F.comptes.map((c,i)=>[c,i]).sort((a,b)=>ordre(a[0])-ordre(b[0])||a[1]-b[1]).map(x=>x[0]);
+  const cs=comptesTries(), rg=rangement;
   const hz=horizon(), pr=projection(dateHorizon(hz));
   return `<div class="barre-comptes"><h2 style="margin:0">Mes comptes</h2><div class="grow"></div>
       <label class="sr" for="s-horizon">Voir les soldes</label><select id="s-horizon" class="mini">${HORIZONS.map(([k,t])=>`<option value="${k}" ${k===hz?"selected":""}>${k==="0"?"Immédiat":t.replace("Dans ","")}</option>`).join("")}</select>
-      <button class="btn pri petit" id="b-ajout" aria-label="Ajouter un compte">+ Compte</button></div>
+      ${F.comptes.length>1?`<button class="btn petit ${rg?"pri":""}" id="b-ranger" aria-pressed="${rg}" aria-label="${rg?"Terminer le rangement":"Changer l'ordre des comptes"}">${rg?"✓ OK":"↕️"}</button>`:""}
+      ${rg?"":`<button class="btn pri petit" id="b-ajout" aria-label="Ajouter un compte">+ Compte</button>`}</div>
     <div class="legende" aria-hidden="true"><span><i style="background:var(--accent)"></i>${SEUIL_BAS} € et plus</span><span><i style="background:var(--warn)"></i>moins de ${SEUIL_BAS} €</span><span><i style="background:var(--bad)"></i>négatif</span></div>
-    ${cs.map(c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; return `<button class="card ligne compte carte-compte ${c.soldeDate||nbR?"niv-"+niveau(v):""}" data-c="${c.id}"><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+    ${cs.map(c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
       <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
         <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}${nbR?` · 🔁 ${nbR}`:""}</div>
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
-      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div><span class="hint" aria-hidden="true">›</span></button>`; }).join("")}
+      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div>${rg?`<div class="fleches"><button class="btn" data-m="${c.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(c.nom)}">▲</button><button class="btn" data-m="${c.id}" data-d="1" ${k===cs.length-1?"disabled":""} aria-label="Descendre ${h(c.nom)}">▼</button></div>`:`<span class="hint" aria-hidden="true">›</span>`}</${rg?"div":"button"}>`; }).join("")}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
-    <p class="hint" style="text-align:center">Touchez un compte pour voir son historique.</p>
+    <p class="hint" style="text-align:center">${rg?"Utilisez ▲ ▼ pour ranger vos comptes, puis touchez « ✓ OK ».":"Touchez un compte pour voir son historique."}</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
 }
 function lierComptes(){
-  document.getElementById("b-ajout").onclick=()=>formCompte(null);
+  const ra=()=>{ const y=window.scrollY; ecranAccueil(); window.scrollTo(0,y); };
+  const ba=document.getElementById("b-ajout"); if(ba) ba.onclick=()=>formCompte(null);
+  const br=document.getElementById("b-ranger"); if(br) br.onclick=()=>{ rangement=!rangement; ra(); };
+  app.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{ deplacerCompte(b.dataset.m,+b.dataset.d); ra();
+    const n=app.querySelector(`[data-m="${b.dataset.m}"][data-d="${b.dataset.d}"]`); if(n&&!n.disabled) n.focus(); });
   document.getElementById("s-horizon").onchange=e=>{ try{ localStorage.setItem("bc_horizon",e.target.value); }catch(x){} const y=window.scrollY; ecranAccueil(); window.scrollTo(0,y); };
   const inp=document.getElementById("i-import");
   document.getElementById("b-import").onclick=()=>inp.click();
