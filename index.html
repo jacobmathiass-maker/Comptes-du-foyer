@@ -145,6 +145,7 @@ details.cat .nb{display:inline-block;min-width:20px;padding:0 6px;margin-left:4p
 .cat-d{display:flex;align-items:center;gap:10px}.chev{font-size:20px;color:var(--muted);transition:transform .15s}
 details.cat[open]>summary .chev{transform:rotate(90deg)}
 .plus-chiffres>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:6px 2px;color:var(--muted);font-size:14px;font-weight:600}.plus-chiffres>summary::-webkit-details-marker{display:none}.plus-chiffres[open]>summary .chev{transform:rotate(90deg)}.q-cats{display:flex;flex-direction:column;gap:10px;margin-top:12px}.q-cat-l{display:flex;justify-content:space-between;gap:8px;font-size:14px}.q-cat-l .s{color:var(--muted);font-size:12px}
+details.cat-carte.ep{border-left-color:var(--accent)}
 .cr-lignes{padding:10px 10px 4px}.cr-lignes .ligne-credit{background:var(--bg)}.cr-outils{display:flex;align-items:center;gap:8px;margin:0 0 8px}.cr-outils .btn{margin-left:auto}.cr-tot{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}.cr-tot .s{font-size:12px}
 .ligne-credit{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;padding:12px 14px;margin-bottom:8px}div.ligne-credit{cursor:default}
 .lc-l1{display:flex;align-items:center;gap:10px}.lc-nom{flex:1;min-width:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lc-mens{white-space:nowrap}.lc-mens b{font-size:18px}
@@ -422,6 +423,9 @@ function ecranEpargne(){
   document.getElementById("b-ep").onclick=()=>formCompte(null,"epargne");
   app.querySelectorAll("[data-ep]").forEach(b=>b.onclick=()=>ficheEpargne(F.comptes.find(c=>c.id===b.dataset.ep)));
 }
+// Section repliable de la fiche épargne (fermée au départ, l'appli se souvient de celles qu'on ouvre)
+function menuEp(k,ic,titre,sous,contenu){ let o=[]; try{ o=JSON.parse(localStorage.getItem("bc_epargne_ouverts")||"[]"); }catch(e){}
+  return `<details class="card cat-carte ep" data-k="${k}" ${o.includes(k)?"open":""}><summary><span class="cat-ic" aria-hidden="true">${ic}</span><div class="mid"><b>${titre}</b><div class="s">${sous}</div></div><span class="chev" aria-hidden="true">›</span></summary><div class="cat-lignes" style="padding:12px 14px">${contenu}</div></details>`; }
 function ficheEpargne(c){
   if(!c||!F.comptes.includes(c)) return ecranEpargne();
   barreQui(); onglets("epargne"); window.scrollTo(0,0);
@@ -437,20 +441,22 @@ function ficheEpargne(c){
         ${ob.montant?`<div><span class="s">Objectif${ob.nom?" · "+h(ob.nom):""}</span><b class="num">${montant(ob.montant,c.devise)}</b></div>
         <div style="grid-column:1/-1"><div class="prog" style="margin:2px 0 4px"><i style="width:${Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100)))}%"></i></div>
           <span class="s">${reste>0?`Encore ${montant(reste,c.devise)}${nbMois?` · atteint vers ${plusMois(aujourdhui(),nbMois).toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}`:""}`:"🎉 Objectif atteint !"}</span></div>`:""}</div></div>
-    <form class="card" id="f-mvt" autocomplete="off" novalidate><h2>↔️ Mettre de côté ou retirer</h2>
+    <div style="height:4px"></div>
+    ${menuEp("mvt","↔️","Mettre de côté ou retirer","Un virement avec un autre compte",`<form id="f-mvt" autocomplete="off" novalidate>
       <div id="err-m" class="err" role="alert" hidden></div>
       ${autres.length?`<div class="sens" role="radiogroup" aria-label="Sens"><label><input type="radio" name="m-sens" value="in" checked><span>➕ Mettre de côté</span></label><label><input type="radio" name="m-sens" value="out"><span>➖ Retirer</span></label></div>
       <div class="row2"><div class="fld" style="flex:1"><label for="m-mt">Montant</label><input id="m-mt" inputmode="decimal" placeholder="0,00"></div>
         <div class="fld" style="flex:1.3"><label for="m-cpt" id="l-mcpt">Depuis le compte</label><select id="m-cpt">${autres.map(x=>`<option value="${x.id}" ${x.type==="courant"&&x===autres.find(y=>y.type==="courant")?"selected":""}>${h(x.nom)}</option>`).join("")}</select></div></div>
-      <button class="btn pri full" id="b-mvt">Mettre de côté</button>`:`<p class="hint" style="margin:0">Ajoutez un autre compte en ${DEVISES[c.devise]} pour faire un virement.</p>`}</form>
-    <div class="card"><h2>🔁 Versements réguliers</h2>
+      <button class="btn pri full" id="b-mvt">Mettre de côté</button>`:`<p class="hint" style="margin:0">Ajoutez un autre compte en ${DEVISES[c.devise]} pour faire un virement.</p>`}</form>`)}
+    ${menuEp("vr","🔁","Versements réguliers",vs.length?`${vs.length} · +${montant(m,c.devise)} /mois`:"Aucun pour l'instant",`
       ${vs.map(r=>{ const src=F.comptes.find(x=>x.id===r.compteId); return `<button class="ligne compte" data-vr="${r.id}"><span class="ic" aria-hidden="true">🔁</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${quand(r)} · depuis ${h(src?.nom||"?")}</div></div><b class="num" style="color:var(--accent)">+${montant(r.montant,c.devise)}</b></button>`; }).join("")||'<p class="hint" style="margin:0 0 10px">Aucun. Un versement régulier met de l\'argent de côté tout seul, chaque mois.</p>'}
-      ${autres.length?`<button class="btn full" id="b-vr" style="margin-top:8px">+ Ajouter un versement régulier</button>`:""}</div>
-    <form class="card" id="f-obj" autocomplete="off" novalidate><h2>🎯 Objectif</h2>
+      ${autres.length?`<button class="btn full" id="b-vr" style="margin-top:8px">+ Ajouter un versement régulier</button>`:""}`)}
+    ${menuEp("obj","🎯","Objectif",ob.montant?`${ob.nom?h(ob.nom)+" · ":""}${Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100)))} % de ${montant(ob.montant,c.devise)}`:"Aucun objectif",`<form id="f-obj" autocomplete="off" novalidate>
       <div id="err-o" class="err" role="alert" hidden></div>
       <div class="row2"><div class="fld" style="flex:1.3"><label for="o-nom">Pour quoi ? <span class="hint">(facultatif)</span></label><input id="o-nom" maxlength="30" value="${h(ob.nom||"")}" placeholder="Ex : Vacances, Voiture…"></div>
         <div class="fld" style="flex:1"><label for="o-mt">Montant visé</label><input id="o-mt" inputmode="decimal" placeholder="0,00" value="${num(ob.montant)}"></div></div>
-      <button class="btn full">Enregistrer l'objectif</button>${ob.montant?`<button type="button" class="btn ghost danger full" id="b-osuppr" style="margin-top:10px">Retirer l'objectif</button>`:""}</form>`;
+      <button class="btn full">Enregistrer l'objectif</button>${ob.montant?`<button type="button" class="btn ghost danger full" id="b-osuppr" style="margin-top:10px">Retirer l'objectif</button>`:""}</form>`)}`;
+  app.querySelectorAll("details.ep").forEach(d=>d.ontoggle=()=>{ let o=[]; try{ o=JSON.parse(localStorage.getItem("bc_epargne_ouverts")||"[]"); }catch(e){} o=o.filter(x=>x!==d.dataset.k); if(d.open) o.push(d.dataset.k); try{ localStorage.setItem("bc_epargne_ouverts",JSON.stringify(o)); }catch(e){} });
   document.getElementById("retour").onclick=ecranEpargne;
   document.getElementById("b-modc").onclick=()=>formCompte(c,"epargne");
   app.querySelectorAll("[data-vr]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.vr); formRegulier(F.comptes.find(x=>x.id===r.compteId)||c,r,"epargne","virement",c.id); });
