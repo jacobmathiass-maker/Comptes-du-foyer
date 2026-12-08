@@ -959,7 +959,8 @@ function ecranDepenses(){
   app.innerHTML=`<h1 style="margin-bottom:14px">Dépenses</h1>
     <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate>${champsDep(null,auj)}
       <button class="btn pri full">Ajouter la dépense</button></form>
-    <div class="card" id="c-graph">${carteGraphe(periodeQ())}</div>
+    <details class="card cat-carte ep" id="d-graph" ${(()=>{ try{ return localStorage.getItem("bc_dep_graph_ouvert")==="1"?"open":""; }catch(e){ return ""; } })()}><summary><span class="cat-ic" aria-hidden="true">📊</span><div class="mid"><b>Mes dépenses</b><div class="s">Par catégorie et par mois</div></div><span class="chev" aria-hidden="true">›</span></summary>
+      <div class="cat-lignes" style="padding:12px 14px" id="c-graph">${carteGraphe(periodeQ())}</div></details>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">🧾 Détail</h2><div class="grow"></div>
         <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${optionsQ(periodeQ())}</select></div>
       <div id="q-choix">${choixMoisQ(periodeQ())}</div><div id="d-liste">${contenuDetail(periodeQ())}</div></div>`;
@@ -970,6 +971,7 @@ function ecranDepenses(){
     g.querySelectorAll("[name=g-vue]").forEach(x=>x.onchange=()=>{ try{ localStorage.setItem("bc_dep_graph_vue",x.value); }catch(_){} majGraphe(); });
     g.querySelectorAll("[data-gm]").forEach(b=>b.onclick=()=>{ choisir(b.dataset.gm); document.getElementById("d-liste").scrollIntoView({behavior:"smooth",block:"start"}); }); };
   majGraphe();
+  document.getElementById("d-graph").ontoggle=e=>{ try{ localStorage.setItem("bc_dep_graph_ouvert",e.target.open?"1":""); }catch(_){} };
   const lierMois=()=>{ const qm=document.getElementById("q-m"), qa=document.getElementById("q-a"); if(!qm) return; qm.onchange=qa.onchange=()=>choisir(cleMoisQ(+qa.value,+qm.value)); };
   document.getElementById("q-per").onchange=e=>{ let v=e.target.value; if(v==="autre"){ const d=aujourdhui(); d.setDate(1); d.setMonth(d.getMonth()-1); v=d.getFullYear()<ANNEE_MIN_Q?cleMoisQ(ANNEE_MIN_Q,0):cleMoisQ(d.getFullYear(),d.getMonth()); } choisir(v); };
   lierMois();
@@ -997,8 +999,7 @@ function grapheMois(p){
       <span class="gm-val num" role="cell">${val[k]?Math.round(val[k]).toLocaleString("fr-FR").replace(/\s/g," ")+" €":"–"}</span><span class="gm-zone"><span class="gm-barre" style="height:${val[k]?Math.max(3,val[k]/max*100):0}%"></span></span><span class="gm-mois" role="cell">${["Janv","Févr","Mars","Avr","Mai","Juin","Juil","Août","Sept","Oct","Nov","Déc"][d.getMonth()]}${d.getMonth()===0?" "+String(d.getFullYear()).slice(2):""}</span></button>`).join("")}</div>
     <p class="hint" style="margin:8px 0 0">Moyenne : <b class="num" style="color:var(--text)">${montant(moy)}</b> par mois. Touchez un mois pour voir son détail.</p>`; }
 function carteGraphe(p){ const v=vueGraphe(), b=bornesQ(p);
-  return `<h2 style="margin:0 0 10px">📊 Mes dépenses</h2>
-    <div class="sens" role="radiogroup" aria-label="Graphique"><label><input type="radio" name="g-vue" value="cat" ${v==="cat"?"checked":""}><span>Par catégorie</span></label><label><input type="radio" name="g-vue" value="mois" ${v==="mois"?"checked":""}><span>Par mois</span></label></div>
+  return `<div class="sens" role="radiogroup" aria-label="Graphique"><label><input type="radio" name="g-vue" value="cat" ${v==="cat"?"checked":""}><span>Par catégorie</span></label><label><input type="radio" name="g-vue" value="mois" ${v==="mois"?"checked":""}><span>Par mois</span></label></div>
     ${v==="cat"?`<p class="hint" style="margin:0 0 6px">${b.txt.charAt(0).toUpperCase()+b.txt.slice(1)} · changez la période dans le Détail ci-dessous</p>${grapheDetail(p)}`:grapheMois(p)}`; }
 function listeDetail(p){
   const auj=iso(aujourdhui()), b=bornesQ(p), l=F.operations.filter(o=>estJour(o)&&new Date(o.date)>=b.debut&&new Date(o.date)<b.fin).sort((a,c)=>new Date(c.date)-new Date(a.date));
