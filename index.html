@@ -249,16 +249,15 @@ function ecranAccueil(){
   const etapes=[
     {fait:true,titre:"Créer votre foyer",detail:`« ${h(F.nom)} » est prêt.`},
     {fait:plusieurs,titre:"Ajouter les membres du foyer",detail:plusieurs?`${F.membres.length} membres : ${F.membres.map(x=>h(x.prenom)).join(", ")}.`:"Votre conjoint, vos enfants… chacun aura son profil et son code.",action:plusieurs?"":`<button class="btn" data-go="foyer">Ajouter un membre</button>`},
-    {fait:F.comptes.some(c=>c.soldeDate),titre:"Indiquer le solde de vos comptes",detail:F.comptes.some(c=>c.soldeDate)?`${F.comptes.length} compte${F.comptes.length>1?"s":""} : ${F.comptes.map(c=>h(c.nom)).join(", ")}.`:"Un compte courant est déjà prêt : indiquez son solde, ajoutez vos autres comptes (livret, compte commun, autre banque…).",action:F.comptes.some(c=>c.soldeDate)?"":`<button class="btn" data-go="comptes">Mes comptes</button>`},
-    {fait:false,titre:"Préparer votre budget du mois",detail:"Bientôt disponible : charges fixes, revenus, reste à vivre."}];
-  const nb=etapes.filter(e=>e.fait).length;
+    {fait:comptesPrets(),titre:"Créer vos comptes",detail:comptesPrets()?`${F.comptes.length} compte${F.comptes.length>1?"s":""} : ${F.comptes.map(c=>h(c.nom)).join(", ")}.`:"Un compte courant est déjà prêt : indiquez son solde, ajoutez vos autres comptes (livret, compte commun, autre banque…).",action:comptesPrets()?"":`<button class="btn" data-go="comptes">Mes comptes</button>`}];
+  const nb=etapes.filter(e=>e.fait).length, toutFait=nb===etapes.length;
   app.innerHTML=`<div class="bonjour"><div><p class="hint" style="margin:0">${h(date.charAt(0).toUpperCase()+date.slice(1))}</p><h1>Bonjour ${h(m.prenom)} 👋</h1>
       <p class="note" style="margin:0">${h(F.nom)} · ${F.membres.length} membre${plusieurs?"s":""}</p></div><img src="icone-192.png" alt=""></div>
     ${carteTotal()}
-    <div class="card"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Pour bien démarrer <span class="hint">${nb}/${etapes.length}</span></h2>
+    ${toutFait?"":`<div class="card"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Pour bien démarrer <span class="hint">${nb}/${etapes.length}</span></h2>
       <div class="progres" role="progressbar" aria-valuemin="0" aria-valuemax="${etapes.length}" aria-valuenow="${nb}" aria-label="Étapes terminées"><i style="width:${nb/etapes.length*100}%"></i></div>
       ${etapes.map(e=>`<div class="ligne etape${e.fait?" fait":""}"><span class="coche" aria-hidden="true">${e.fait?"✓":""}</span><div class="mid"><b>${e.titre}</b>${e.fait?'<span class="sr"> (fait)</span>':""}<div class="s">${e.detail}</div>${e.action?`<div style="margin-top:8px">${e.action}</div>`:""}</div></div>`).join("")}
-    </div>`;
+    </div>`}`;
   app.querySelectorAll('[data-go="foyer"]').forEach(b=>b.onclick=ecranMembres);
   app.querySelectorAll('[data-go="comptes"]').forEach(b=>b.onclick=ecranComptes);
 }
@@ -276,6 +275,8 @@ function lireMontant(t){ t=String(t??"").trim().replace(/[\s  '€]|CHF/gi,""
   if(!t) return 0; if(t.includes(",")) t=t.replace(/\./g,"").replace(",","."); return /^-?\d*\.?\d+$/.test(t)?+t:NaN; }
 const proprioNom=p=>p==="commun"?"Commun":membre(p)?.prenom||"Commun";
 function totaux(cs=F.comptes){ const t={}; cs.forEach(c=>t[c.devise]=r2((t[c.devise]||0)+c.solde)); return t; }
+// Les comptes sont « créés » dès qu'un solde est indiqué ou qu'un compte a été ajouté en plus du compte par défaut
+const comptesPrets=()=>F.comptes.some(c=>c.soldeDate)||F.comptes.length>1;
 function carteTotal(){
   const t=totaux(), devs=Object.keys(t).sort((a,b)=>a==="EUR"?-1:b==="EUR"?1:0), aucun=!F.comptes.some(c=>c.soldeDate);
   return `<button class="card solde" data-go="comptes" style="display:block;width:100%;text-align:left;font:inherit"><div class="hint">Argent disponible dans le foyer</div>
