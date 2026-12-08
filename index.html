@@ -315,12 +315,12 @@ function barreQui(){
 document.addEventListener("click",()=>document.querySelector(".menu")?.remove());
 
 // Barre d'onglets en bas de l'écran (visible une fois connecté)
-const ONGLETS=[["accueil","🏠","Accueil"],["depenses","🧾","Dépenses"],["budget","📊","Budget"],["credits","💳","Crédits"]];
+const ONGLETS=[["accueil","🏠","Accueil"],["depenses","🧾","Dépenses"],["budget","📊","Budget"],["credits","💳","Crédits"],["epargne","🐷","Épargne"]];
 let ongletActif=null;
 function onglets(actif){ ongletActif=actif;
   const n=document.getElementById("onglets"); n.hidden=false; document.body.classList.add("avec-onglets");
   n.innerHTML=ONGLETS.map(([id,ic,t])=>`<button data-o="${id}" ${id===actif?'aria-current="page"':""}><span aria-hidden="true">${ic}</span>${t}</button>`).join("");
-  n.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>({accueil:ecranAccueil,depenses:()=>{ moisDep=null; ecranDepenses(); },budget:ecranBudget,credits:ecranCredits})[b.dataset.o]());
+  n.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>({accueil:ecranAccueil,depenses:()=>{ moisDep=null; ecranDepenses(); },budget:ecranBudget,credits:ecranCredits,epargne:ecranEpargne})[b.dataset.o]());
 }
 function cacherOnglets(){ ongletActif=null; const n=document.getElementById("onglets"); n.hidden=true; document.body.classList.remove("avec-onglets"); }
 
@@ -401,6 +401,75 @@ function ecranBudget(){
   app.querySelectorAll("details.cat-carte").forEach(d=>d.ontoggle=()=>{ const k=d.dataset.k; ouverts=ouverts.filter(x=>x!==k); if(d.open) ouverts.push(k); try{ localStorage.setItem("bc_budget_ouverts",JSON.stringify(ouverts)); }catch(e){} });
   const inp=document.getElementById("i-cimport"); document.getElementById("b-cimport").onclick=()=>inp.click();
   inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ importerFichier(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier Budget Cocon."); } };
+}
+/* ---------- Épargne : comptes épargne, versements réguliers, objectifs ---------- */
+const estEpargne=c=>c.type==="epargne";
+const versementsEpargne=c=>F.reguliers.filter(actifR).filter(r=>r.type==="virement"&&r.versId===c.id);
+const parMoisEpargne=c=>r2(versementsEpargne(c).reduce((s,r)=>s+r.montant*(PAR_MOIS[r.freq]||1),0));
+function ecranEpargne(){
+  barreQui(); onglets("epargne"); window.scrollTo(0,0);
+  const cs=comptesTries().filter(estEpargne), eur=(c,v)=>v*(TAUX_EUR[c.devise]||1);
+  const total=r2(cs.reduce((s,c)=>s+eur(c,c.solde),0)), mois=r2(cs.reduce((s,c)=>s+eur(c,parMoisEpargne(c)),0));
+  app.innerHTML=`<div class="barre-comptes" style="margin:0 0 14px"><h1 style="margin:0">Épargne</h1><div class="grow"></div><button class="btn pri petit" id="b-ep">+ Compte épargne</button></div>
+    <div class="card"><div class="bilan"><div><span class="s">Total épargné</span><b class="num" style="color:var(--accent)">${montant(total)}</b></div>
+      <div><span class="s">Mis de côté</span><b class="num">${montant(mois)}<span class="s"> /mois</span></b></div></div>
+      ${mois?`<p class="hint" style="margin:8px 0 0">À ce rythme : environ <b>${montant(r2(total+mois*12))}</b> dans 1 an (sans compter les intérêts).</p>`:`<p class="hint" style="margin:8px 0 0">Ajoutez un versement régulier pour mettre de côté chaque mois sans y penser.</p>`}</div>
+    ${cs.map(c=>{ const m=parMoisEpargne(c), ob=c.objectif, pct=ob?.montant?Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100))):null;
+      return `<button class="card ligne-credit" data-ep="${c.id}"><div class="lc-l1"><b class="lc-nom">${TYPES.epargne[0]} ${h(c.nom)}</b><span class="lc-mens"><b class="num" style="color:var(--accent)">${montant(c.solde,c.devise)}</b></span><span class="chev" aria-hidden="true">›</span></div>
+        <div class="lc-l2"><span class="s">${m?`+${montant(m,c.devise)} /mois`:"Pas de versement régulier"}</span>${ob?.nom?`<span class="s">🎯 ${h(ob.nom)}</span>`:""}</div>
+        ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % de l'objectif"><i style="width:${pct}%"></i></div><div class="s">${pct} % de l'objectif de ${montant(ob.montant,c.devise)}</div>`:""}</button>`; }).join("")
+      ||`<div class="card"><p class="hint" style="margin:0">Aucun compte épargne pour l'instant. Touchez « + Compte épargne » pour ajouter un Livret A, un PEL, une tirelire…</p></div>`}`;
+  document.getElementById("b-ep").onclick=()=>formCompte(null,"epargne");
+  app.querySelectorAll("[data-ep]").forEach(b=>b.onclick=()=>ficheEpargne(F.comptes.find(c=>c.id===b.dataset.ep)));
+}
+function ficheEpargne(c){
+  if(!c||!F.comptes.includes(c)) return ecranEpargne();
+  barreQui(); onglets("epargne"); window.scrollTo(0,0);
+  const m=parMoisEpargne(c), ob=c.objectif||{}, vs=versementsEpargne(c), autres=F.comptes.filter(x=>x!==c&&x.devise===c.devise);
+  const reste=ob.montant?r2(ob.montant-c.solde):0, nbMois=reste>0&&m>0?Math.ceil(reste/m):0;
+  const num=v=>v?String((+v).toFixed(2)).replace(".",","):"";
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Épargne</button></p>
+    <div class="card"><div class="barre-comptes" style="margin:0 0 8px"><h2 style="margin:0">🐷 ${h(c.nom)}</h2><div class="grow"></div><button class="btn petit" id="b-modc">✏️</button></div>
+      <div class="detail-cr">
+        <div><span class="s">Solde</span><b class="num" style="color:var(--accent)">${montant(c.solde,c.devise)}</b></div>
+        <div><span class="s">Mis de côté</span><b class="num">${m?montant(m,c.devise)+" /mois":"—"}</b></div>
+        ${m?`<div><span class="s">Dans 1 an ≈</span><b class="num">${montant(r2(c.solde+m*12),c.devise)}</b></div>`:""}
+        ${ob.montant?`<div><span class="s">Objectif${ob.nom?" · "+h(ob.nom):""}</span><b class="num">${montant(ob.montant,c.devise)}</b></div>
+        <div style="grid-column:1/-1"><div class="prog" style="margin:2px 0 4px"><i style="width:${Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100)))}%"></i></div>
+          <span class="s">${reste>0?`Encore ${montant(reste,c.devise)}${nbMois?` · atteint vers ${plusMois(aujourdhui(),nbMois).toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}`:""}`:"🎉 Objectif atteint !"}</span></div>`:""}</div></div>
+    <form class="card" id="f-mvt" autocomplete="off" novalidate><h2>↔️ Mettre de côté ou retirer</h2>
+      <div id="err-m" class="err" role="alert" hidden></div>
+      ${autres.length?`<div class="sens" role="radiogroup" aria-label="Sens"><label><input type="radio" name="m-sens" value="in" checked><span>➕ Mettre de côté</span></label><label><input type="radio" name="m-sens" value="out"><span>➖ Retirer</span></label></div>
+      <div class="row2"><div class="fld" style="flex:1"><label for="m-mt">Montant</label><input id="m-mt" inputmode="decimal" placeholder="0,00"></div>
+        <div class="fld" style="flex:1.3"><label for="m-cpt" id="l-mcpt">Depuis le compte</label><select id="m-cpt">${autres.map(x=>`<option value="${x.id}" ${x.type==="courant"&&x===autres.find(y=>y.type==="courant")?"selected":""}>${h(x.nom)}</option>`).join("")}</select></div></div>
+      <button class="btn pri full" id="b-mvt">Mettre de côté</button>`:`<p class="hint" style="margin:0">Ajoutez un autre compte en ${DEVISES[c.devise]} pour faire un virement.</p>`}</form>
+    <div class="card"><h2>🔁 Versements réguliers</h2>
+      ${vs.map(r=>{ const src=F.comptes.find(x=>x.id===r.compteId); return `<button class="ligne compte" data-vr="${r.id}"><span class="ic" aria-hidden="true">🔁</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${quand(r)} · depuis ${h(src?.nom||"?")}</div></div><b class="num" style="color:var(--accent)">+${montant(r.montant,c.devise)}</b></button>`; }).join("")||'<p class="hint" style="margin:0 0 10px">Aucun. Un versement régulier met de l\'argent de côté tout seul, chaque mois.</p>'}
+      ${autres.length?`<button class="btn full" id="b-vr" style="margin-top:8px">+ Ajouter un versement régulier</button>`:""}</div>
+    <form class="card" id="f-obj" autocomplete="off" novalidate><h2>🎯 Objectif</h2>
+      <div id="err-o" class="err" role="alert" hidden></div>
+      <div class="row2"><div class="fld" style="flex:1.3"><label for="o-nom">Pour quoi ? <span class="hint">(facultatif)</span></label><input id="o-nom" maxlength="30" value="${h(ob.nom||"")}" placeholder="Ex : Vacances, Voiture…"></div>
+        <div class="fld" style="flex:1"><label for="o-mt">Montant visé</label><input id="o-mt" inputmode="decimal" placeholder="0,00" value="${num(ob.montant)}"></div></div>
+      <button class="btn full">Enregistrer l'objectif</button>${ob.montant?`<button type="button" class="btn ghost danger full" id="b-osuppr" style="margin-top:10px">Retirer l'objectif</button>`:""}</form>`;
+  document.getElementById("retour").onclick=ecranEpargne;
+  document.getElementById("b-modc").onclick=()=>formCompte(c,"epargne");
+  app.querySelectorAll("[data-vr]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.vr); formRegulier(F.comptes.find(x=>x.id===r.compteId)||c,r,"epargne","virement",c.id); });
+  const bv=document.getElementById("b-vr"); if(bv) bv.onclick=()=>formRegulier(autres.find(x=>x.type==="courant")||autres[0],null,"epargne","virement",c.id);
+  const fm=document.getElementById("f-mvt");
+  if(autres.length){ const majM=()=>{ const out=fm.querySelector("[name=m-sens]:checked").value==="out"; fm.querySelector("#l-mcpt").textContent=out?"Vers le compte":"Depuis le compte"; fm.querySelector("#b-mvt").textContent=out?"Retirer":"Mettre de côté"; };
+    fm.querySelectorAll("[name=m-sens]").forEach(x=>x.onchange=majM);
+    fm.onsubmit=e=>{ e.preventDefault(); const err=fm.querySelector("#err-m"); err.hidden=true; const mt=lireMontant(fm["m-mt"].value), out=fm.querySelector("[name=m-sens]:checked").value==="out", o=F.comptes.find(x=>x.id===fm["m-cpt"].value);
+      if(isNaN(mt)||mt<=0){ err.textContent="Indiquez le montant (exemple : 50)."; err.hidden=false; return; }
+      if(out&&mt>c.solde+0.004&&!confirm(`Le compte épargne n'a que ${montant(c.solde,c.devise)}. Retirer quand même ${montant(mt,c.devise)} ?`)) return;
+      const de=out?c:o, vers=out?o:c, q=new Date().toISOString(), v=r2(mt);
+      de.solde=r2(de.solde-v); noter(de,{date:q,type:"virement",libelle:`Virement → ${vers.nom}`,montant:-v});
+      vers.solde=r2(vers.solde+v); noter(vers,{date:q,type:"virement",libelle:`Virement ← ${de.nom}`,montant:v});
+      enregistrer(); toast(out?`${montant(v,c.devise)} retirés vers ${o.nom}`:`${montant(v,c.devise)} mis de côté`); ficheEpargne(c); }; }
+  const fo=document.getElementById("f-obj");
+  fo.onsubmit=e=>{ e.preventDefault(); const err=fo.querySelector("#err-o"); err.hidden=true; const mt=lireMontant(fo["o-mt"].value);
+    if(isNaN(mt)||mt<=0){ err.textContent="Indiquez le montant visé (exemple : 1 500)."; err.hidden=false; return; }
+    c.objectif={montant:r2(mt),...(fo["o-nom"].value.trim()?{nom:fo["o-nom"].value.trim().replace(/\s+/g," ")}:{})}; enregistrer(); toast("Objectif enregistré"); ficheEpargne(c); };
+  const bs=document.getElementById("b-osuppr"); if(bs) bs.onclick=()=>{ delete c.objectif; enregistrer(); toast("Objectif retiré"); ficheEpargne(c); };
 }
 /* ---------- Crédits : mensualités et reste à payer ---------- */
 const estCredit=r=>r.type==="depense"&&(catDe(r)==="credits"||catDe(r)==="etalement");
@@ -958,9 +1027,9 @@ function apercuImport(d){
     if(parDefaut&&F.comptes.length>1&&!parDefaut.soldeDate&&F.comptes.includes(parDefaut)&&!items.some(x=>x.existe===parDefaut)) F.comptes=F.comptes.filter(c=>c!==parDefaut);
     enregistrer(); toast(`${n} compte${n>1?"s":""} importé${n>1?"s":""}`); ecranComptes(); };
 }
-function formCompte(c){
-  barreQui(); onglets("accueil"); window.scrollTo(0,0); const nouveau=!c;
-  const v=c||{nom:"",type:"courant",banque:"",devise:"EUR",solde:0,proprio:"commun"};
+function formCompte(c,typeDefaut="courant"){
+  barreQui(); onglets(typeDefaut==="epargne"?"epargne":"accueil"); window.scrollTo(0,0); const nouveau=!c;
+  const v=c||{nom:"",type:typeDefaut,banque:"",devise:"EUR",solde:0,proprio:"commun"};
   const opt=(o,sel)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${h(t)}</option>`).join("");
   const banques=[...new Set(F.comptes.map(x=>x.banque).filter(Boolean))];
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${nouveau?"Accueil":h(c.nom)}</button></p>
@@ -977,7 +1046,8 @@ function formCompte(c){
       <button class="btn pri full">${nouveau?"Ajouter le compte":"Enregistrer"}</button>
       ${nouveau?"":`<button type="button" class="btn ghost danger full" id="b-suppr" style="margin-top:10px">Supprimer ce compte</button>`}</form>
     ${nouveau?"":blocReguliers(c)}`;
-  document.getElementById("retour").onclick=()=>nouveau?ecranComptes():ecranCompte(c);
+  document.getElementById("retour").onclick=()=>typeDefaut==="epargne"?(nouveau?ecranEpargne():ficheEpargne(c)):nouveau?ecranComptes():ecranCompte(c);
+  if(typeDefaut==="epargne") document.getElementById("retour").textContent="‹ Épargne";
   if(!nouveau){ document.getElementById("b-reg").onclick=()=>formRegulier(c,null); app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>formRegulier(c,F.reguliers.find(r=>r.id===b.dataset.r))); }
   const f=document.getElementById("f-compte"), err=document.getElementById("err");
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
@@ -990,7 +1060,7 @@ function formCompte(c){
     const avant=x.solde||0, avaitSolde=!!x.soldeDate;
     if(soldeChange){ x.solde=r2(solde); x.soldeDate=new Date().toISOString(); } else if(brut===""&&!x.soldeDate) x.solde=0;
     if(soldeChange) noter(x,{type:"solde",libelle:avaitSolde?"Solde corrigé":"Solde de départ",montant:avaitSolde?r2(x.solde-avant):x.solde});
-    if(nouveau) F.comptes.push(x); enregistrer(); toast(nouveau?`Compte « ${nom} » ajouté`:"Compte enregistré"); nouveau?ecranComptes():ecranCompte(x); };
+    if(nouveau) F.comptes.push(x); enregistrer(); toast(nouveau?`Compte « ${nom} » ajouté`:"Compte enregistré"); typeDefaut==="epargne"?(x.type==="epargne"?ficheEpargne(x):ecranEpargne()):nouveau?ecranComptes():ecranCompte(x); };
   if(!nouveau) document.getElementById("b-suppr").onclick=()=>{
     if(!confirm(`Supprimer le compte « ${c.nom} » ?\n\nIl disparaîtra de Budget Cocon. Cela ne touche pas votre vrai compte à la banque.`)) return;
     F.comptes=F.comptes.filter(x=>x!==c); F.reguliers=F.reguliers.filter(r=>r.compteId!==c.id&&r.versId!==c.id); F.operations=F.operations.filter(o=>o.compteId!==c.id); enregistrer(); toast(`Compte « ${c.nom} » supprimé`); ecranComptes(); };
@@ -1013,7 +1083,7 @@ function ecranCompte(c){
     <div class="card"><h2>🕘 Historique</h2>
       ${ops.length?ops.map(o=>{ const j=jour(o.date), entete=j!==dernierJour?`<div class="jour">${h(j)}</div>`:""; dernierJour=j;
         const ic=o.type==="solde"?"🏦":estJour(o)?catJour(o)[0]:o.montant>=0?"⬇️":"⬆️";
-        return `${entete}<div class="ligne"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${o.type==="auto"?"Mouvement régulier":o.type==="solde"?"Solde indiqué":o.type==="depense"?"Dépense":o.type==="rentree"?"Entrée d'argent":""} · solde après : ${montant(o.apres,c.devise)}</div></div>
+        return `${entete}<div class="ligne"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${o.type==="auto"?"Mouvement régulier":o.type==="solde"?"Solde indiqué":o.type==="depense"?"Dépense":o.type==="rentree"?"Entrée d'argent":o.type==="virement"?"Virement":""} · solde après : ${montant(o.apres,c.devise)}</div></div>
           <b class="num" style="color:${o.type==="solde"&&o.libelle==="Solde de départ"?"inherit":o.montant>=0?"var(--accent)":"var(--bad)"}">${o.type==="solde"&&o.libelle==="Solde de départ"?"":o.montant>=0?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></div>`; }).join("")
       :`<p class="note" style="margin:0">Rien pour l'instant. Chaque mise à jour du solde et chaque mouvement régulier (salaire, loyer…) s'ajoutera ici à sa date.</p>`}
     </div>`;
@@ -1034,12 +1104,12 @@ function blocReguliers(c){
     ${rs.map(ligne).join("")||'<p class="hint" style="margin:0 0 12px">Aucun pour l\'instant.</p>'}
     <button class="btn full" id="b-reg" style="margin-top:8px">+ Ajouter un mouvement régulier</button></div>`;
 }
-function formRegulier(c,r,depuis="compte",typeDefaut="depense"){
-  barreQui(); onglets(depuis==="budget"||depuis==="credits"?depuis:"accueil"); window.scrollTo(0,0); const nouveau=!r;
-  const v=r||{type:typeDefaut,libelle:"",montant:"",freq:"mois",prochaine:iso(aujourdhui()),compteId:c.id,versId:"",categorie:depuis==="credits"?"credits":""};
+function formRegulier(c,r,depuis="compte",typeDefaut="depense",versDefaut=""){
+  barreQui(); onglets(depuis==="budget"||depuis==="credits"||depuis==="epargne"?depuis:"accueil"); window.scrollTo(0,0); const nouveau=!r;
+  const v=r||{type:typeDefaut,libelle:"",montant:"",freq:"mois",prochaine:iso(aujourdhui()),compteId:c.id,versId:versDefaut,categorie:depuis==="credits"?"credits":""};
   const opt=(o,sel)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${h(Array.isArray(t)?t[0]+" "+t[1]:t)}</option>`).join("");
-  const retour=()=>depuis==="budget"?ecranBudget():depuis==="credits"?ecranCredits():formCompte(c);
-  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${depuis==="budget"?"Budget":depuis==="credits"?"Crédits":h(c.nom)}</button></p>
+  const retour=()=>depuis==="budget"?ecranBudget():depuis==="credits"?ecranCredits():depuis==="epargne"?(F.comptes.find(x=>x.id===(versDefaut||r?.versId))?ficheEpargne(F.comptes.find(x=>x.id===(versDefaut||r?.versId))):ecranEpargne()):formCompte(c);
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${depuis==="budget"?"Budget":depuis==="credits"?"Crédits":depuis==="epargne"?"Épargne":h(c.nom)}</button></p>
     <form class="card" id="f-reg" autocomplete="off" novalidate><h2>${nouveau?"➕ ":"✏️ "}${v.type==="revenu"?"Revenu fixe":v.type==="virement"?"Virement régulier":depuis==="credits"?"Crédit (mensualité)":depuis==="budget"?"Charge fixe":"Mouvement régulier"}</h2>
       <div id="err" class="err" role="alert" hidden></div>
       <div class="fld"><label for="r-type">Type</label><select id="r-type">${opt({depense:"⬆️ Dépense (prélèvement, loyer, abonnement…)",revenu:"⬇️ Revenu (salaire, allocations…)",virement:"🔁 Virement vers un autre compte (épargne…)"},v.type)}</select></div>
@@ -1155,7 +1225,7 @@ async function envoyer(s,base){ const n=await rpc(s,"ecrire_foyer",{p_id:s.id,p_
 // Formulaire en cours de saisie ? (le formulaire rapide des dépenses vide ne compte pas)
 const enEdition=()=>{ const f=app.querySelector("form"); return !!f&&!(f.dataset.rapide&&!f.querySelector("#d-mt").value.trim()&&!f.querySelector("#d-lib").value.trim()); };
 function rafraichir(){ const o=ongletActif, y=window.scrollY; F=lire(); if(F?.comptes) appliquerReguliers();
-  if(F&&moi()&&o==="depenses"){ ecranDepenses(); window.scrollTo(0,y); } else if(F&&moi()&&o==="budget"){ ecranBudget(); window.scrollTo(0,y); } else if(F&&moi()&&o==="credits"){ ecranCredits(); window.scrollTo(0,y); } else rendu(); }
+  if(F&&moi()&&o==="depenses"){ ecranDepenses(); window.scrollTo(0,y); } else if(F&&moi()&&o==="budget"){ ecranBudget(); window.scrollTo(0,y); } else if(F&&moi()&&o==="credits"){ ecranCredits(); window.scrollTo(0,y); } else if(F&&moi()&&o==="epargne"){ ecranEpargne(); window.scrollTo(0,y); } else rendu(); }
 let fileSync=Promise.resolve(), minuterieSync=0;
 function synchroniser(){ return fileSync=fileSync.then(etapeSync,etapeSync); }
 async function etapeSync(){
