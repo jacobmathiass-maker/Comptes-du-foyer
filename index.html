@@ -14,11 +14,11 @@
 <link rel="icon" type="image/png" href="icone-192.png">
 <style>
 :root{ --bg:#f4f5f2; --surface:#ffffff; --surface2:#f0f2ee; --line:#e1e4dd; --text:#1d2420; --muted:#68736c;
-  --accent:#1f6f5c; --accent-soft:#dcefe8; --accent-text:#ffffff; --bad:#b9382f; --bad-soft:#fbe6e3; --r:14px;
+  --accent:#1f6f5c; --accent-soft:#dcefe8; --accent-text:#ffffff; --bad:#b9382f; --bad-soft:#fbe6e3; --warn:#c06a00; --r:14px;
   --shadow:0 1px 2px rgba(0,0,0,.05),0 4px 16px rgba(0,0,0,.04); }
 @media (prefers-color-scheme: dark){
   :root{ --bg:#121614; --surface:#1b201d; --surface2:#232a26; --line:#2e3631; --text:#e7ece8; --muted:#97a39b;
-    --accent:#4fb596; --accent-soft:#1f3a31; --accent-text:#0d1512; --bad:#f07a6f; --bad-soft:#3a201d; --shadow:none; }
+    --accent:#4fb596; --accent-soft:#1f3a31; --accent-text:#0d1512; --bad:#f07a6f; --bad-soft:#3a201d; --warn:#f0a040; --shadow:none; }
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -97,6 +97,11 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .carte-compte.ligne{display:flex;padding:14px 16px;margin-bottom:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);cursor:pointer}
 .carte-compte.ligne:last-child{border-bottom:1px solid var(--line)}
 .proprio{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px;color:var(--muted)}
+.num.ok{color:var(--accent)} .num.bas{color:var(--warn)} .num.neg{color:var(--bad)}
+.carte-compte.niv-ok{border-left:5px solid var(--accent)} .carte-compte.niv-bas{border-left:5px solid var(--warn)} .carte-compte.niv-neg{border-left:5px solid var(--bad)}
+.solde.niv-bas{background:var(--warn);border-color:var(--warn)} .solde.niv-neg{background:var(--bad);border-color:var(--bad)}
+.legende{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:-2px 0 10px}
+.legende i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .barre-comptes{display:flex;align-items:center;gap:8px;margin:22px 0 10px}
 .barre-comptes .grow{flex:1}
 select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-width:120px}
@@ -291,7 +296,7 @@ function carteTotal(){
   const t={}; F.comptes.forEach(c=>t[c.devise]=r2((t[c.devise]||0)+pr.solde[c.id]));
   const t0=totaux(), devs=Object.keys(t).sort((a,b)=>a==="EUR"?-1:b==="EUR"?1:0), aucun=!F.comptes.some(c=>c.soldeDate);
   const ecart=devs.length?r2(t[devs[0]]-t0[devs[0]]):0;
-  return `<div class="card solde"><div class="hint">${hz==="0"?"Argent disponible dans le foyer":`Prévu le ${dateTxt(lim)} (${HORIZONS.find(x=>x[0]===hz)[1].toLowerCase()})`}</div>
+  return `<div class="card solde ${aucun?"":"niv-"+niveau(t[devs[0]])}"><div class="hint">${hz==="0"?"Argent disponible dans le foyer":`Prévu le ${dateTxt(lim)} (${HORIZONS.find(x=>x[0]===hz)[1].toLowerCase()})`}</div>
     <div class="gros">${aucun?"— €":montant(t[devs[0]],devs[0])}</div>
     ${!aucun&&devs.length>1?`<div style="font-weight:700;margin:-4px 0 6px">${devs.slice(1).map(d=>"+ "+montant(t[d],d)).join(" · ")}</div>`:""}
     <p class="note" style="margin:0">${aucun?"Indiquez le solde de vos comptes pour le voir ici.":hz==="0"?`Sur ${F.comptes.length} compte${F.comptes.length>1?"s":""}`:
@@ -327,6 +332,9 @@ function projection(limite=dateHorizon()){
   for(const [d,id,m] of evts){ solde[id]=r2(solde[id]+m); if(solde[id]<bas[id].v) bas[id]={v:solde[id],date:d}; }
   return {solde,bas};
 }
+// Code couleur des soldes : vert à partir de 200, orange en dessous, rouge si négatif
+const SEUIL_BAS=200;
+const niveau=v=>v<-0.004?"neg":v<SEUIL_BAS?"bas":"ok";
 const dateTxt=d=>d.toLocaleDateString("fr-FR",{day:"numeric",month:"long"})+(d.getFullYear()!==new Date().getFullYear()?" "+d.getFullYear():"");
 // Les comptes s'affichent sur l'accueil
 function ecranComptes(){ ecranAccueil(); }
@@ -338,11 +346,12 @@ function blocComptes(){
   return `<div class="barre-comptes"><h2 style="margin:0">Mes comptes</h2><div class="grow"></div>
       <label class="sr" for="s-horizon">Voir les soldes</label><select id="s-horizon" class="mini">${HORIZONS.map(([k,t])=>`<option value="${k}" ${k===hz?"selected":""}>${k==="0"?"Immédiat":t.replace("Dans ","")}</option>`).join("")}</select>
       <button class="btn pri petit" id="b-ajout" aria-label="Ajouter un compte">+ Compte</button></div>
-    ${cs.map(c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; return `<button class="card ligne compte carte-compte" data-c="${c.id}"><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+    <div class="legende" aria-hidden="true"><span><i style="background:var(--accent)"></i>${SEUIL_BAS} € et plus</span><span><i style="background:var(--warn)"></i>moins de ${SEUIL_BAS} €</span><span><i style="background:var(--bad)"></i>négatif</span></div>
+    ${cs.map(c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; return `<button class="card ligne compte carte-compte ${c.soldeDate||nbR?"niv-"+niveau(v):""}" data-c="${c.id}"><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
       <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
         <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}${nbR?` · 🔁 ${nbR}`:""}</div>
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
-      <div style="text-align:right"><b class="num${v<0?" neg":""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div><span class="hint" aria-hidden="true">›</span></button>`; }).join("")}
+      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div><span class="hint" aria-hidden="true">›</span></button>`; }).join("")}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
     <p class="hint" style="text-align:center">Touchez un compte pour changer son solde ou noter ses mouvements réguliers (salaire, loyer, épargne…).</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
