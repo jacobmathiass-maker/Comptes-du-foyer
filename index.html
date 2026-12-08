@@ -856,23 +856,13 @@ function ecranDepenses(){
   const depJour=somme(lignes.filter(o=>iso(new Date(o.date))===auj),"depense"), depMois=somme(duMois,"depense"), entMois=somme(duMois,"rentree");
   // Argent réellement disponible : soldes actuels des comptes courants et des espèces (l'épargne est à part)
   const dispos=F.comptes.filter(c=>c.type!=="epargne"&&c.type!=="autre"&&c.soldeDate), dispo=r2(dispos.reduce((s,c)=>s+c.solde*(TAUX_EUR[c.devise]||1),0));
-  let ouvert=false; try{ ouvert=localStorage.getItem("bc_dep_chiffres")==="1"; }catch(e){}
   app.innerHTML=`<h1 style="margin-bottom:14px">Dépenses</h1>
     <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate>${champsDep(null,auj)}
       <button class="btn pri full">Ajouter la dépense</button></form>
-    <div class="card">${dispos.length?`<div class="reste niv-${niveau(dispo)}"><span>Il vous reste</span><b class="num">${montant(dispo)}</b></div>`:`<p class="hint" style="margin:0">Indiquez le solde de vos comptes depuis l'accueil pour voir ce qu'il vous reste vraiment.</p>`}
-      <details class="plus-chiffres" id="d-chiffres" ${ouvert?"open":""}><summary><span>Comptes et dépenses du mois</span><span class="chev" aria-hidden="true">›</span></summary>
-        <div class="bilan" style="margin-top:10px"><div><span class="s">Dépensé aujourd'hui</span><b class="num">${montant(depJour)}</b></div><div><span class="s">Dépensé ce mois-ci</span><b class="num">${montant(depMois)}</b></div>
-          ${entMois?`<div><span class="s">Rentré</span><b class="num" style="color:var(--accent)">+${montant(entMois)}</b></div>`:""}</div>
-        ${dispos.length?`<div class="repart">${dispos.map(c=>`<span>${TYPES[c.type]?.[0]||""} ${h(c.nom)} <b class="num">${montant(c.solde,c.devise)}</b></span>`).join("")}</div>
-        <p class="hint" style="margin:8px 0 0">L'argent qu'il y a vraiment sur vos comptes en ce moment (sans l'épargne)${dispos.some(c=>c.devise!=="EUR")?", CHF convertis à environ 1,09 €":""}. Chaque dépense notée ici est retirée tout de suite.</p>`:""}
-        ${depMois?`<div class="repart">${Object.entries(CATS_JOUR).map(([k,[i,t]])=>{ const v=r2(duMois.filter(o=>o.type==="depense"&&(CATS_JOUR[o.categorie]?o.categorie:"autres")===k).reduce((s,o)=>s+depEUR(o),0)); return v?`<span>${i} ${t} <b class="num">${montant(v)}</b></span>`:""; }).join("")}</div>`:""}
-      </details></div>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">🧾 Détail</h2><div class="grow"></div>
         <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${PERIODES_Q.map(([k,t])=>`<option value="${k}" ${k===periodeQ()?"selected":""}>${t}</option>`).join("")}</select></div>
       <div id="d-liste">${listeDetail(periodeQ())}</div></div>`;
   lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`); ecranDepenses(); });
-  document.getElementById("d-chiffres").ontoggle=e=>{ try{ localStorage.setItem("bc_dep_chiffres",e.target.open?"1":""); }catch(_){} };
   const lier=()=>app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
   document.getElementById("q-per").onchange=e=>{ try{ localStorage.setItem("bc_periode_quot",e.target.value); }catch(_){} document.getElementById("d-liste").innerHTML=listeDetail(e.target.value); lier(); };
   lier();
