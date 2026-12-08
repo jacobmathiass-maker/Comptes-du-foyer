@@ -106,6 +106,7 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .carte-compte.niv-ok{border-left:5px solid var(--accent)} .carte-compte.niv-bas{border-left:5px solid var(--warn)} .carte-compte.niv-neg{border-left:5px solid var(--bad)}
 .solde.niv-bas{background:var(--warn);border-color:var(--warn)} .solde.niv-neg{background:var(--bad);border-color:var(--bad)}
 .legende{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:-2px 0 10px}
+.titre-comptes{display:flex;align-items:center;justify-content:space-between;gap:6px 8px;flex-wrap:wrap;margin:-8px 0 12px}.titre-comptes .legende{margin:0;justify-content:flex-start;gap:8px;font-size:11px;white-space:nowrap}.titre-comptes h2{font-size:17px}.titre-comptes .legende i{width:8px;height:8px;margin-right:4px}
 .legende i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .carte-compte-detail{border-left:5px solid var(--line)} .carte-compte-detail.niv-ok{border-left-color:var(--accent)} .carte-compte-detail.niv-bas{border-left-color:var(--warn)} .carte-compte-detail.niv-neg{border-left-color:var(--bad)}
 .carte-compte-detail .gros{font-size:30px;font-weight:800;margin:2px 0}
@@ -337,6 +338,7 @@ function ecranAccueil(){
   const nb=etapes.filter(e=>e.fait).length, toutFait=nb===etapes.length;
   app.innerHTML=`<div class="bonjour"><div><p class="hint" style="margin:0">${h(date.charAt(0).toUpperCase()+date.slice(1))}</p><h1>Bonjour ${h(m.prenom)} 👋</h1>
       <p class="note" style="margin:0">${h(F.nom)} · ${F.membres.length} membre${plusieurs?"s":""}</p></div>${controlesComptes()}</div>
+    ${titreComptes()}
     ${carteSeparee()?carteTotal(F.comptes.filter(c=>!estEpargne(c)),true):carteTotal()}
     ${toutFait?"":`<div class="card"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Pour bien démarrer <span class="hint">${nb}/${etapes.length}</span></h2>
       <div class="progres" role="progressbar" aria-valuemin="0" aria-valuemax="${etapes.length}" aria-valuenow="${nb}" aria-label="Étapes terminées"><i style="width:${nb/etapes.length*100}%"></i></div>
@@ -1043,13 +1045,13 @@ function controlesComptes(){ const rg=rangement, hz=horizon();
   return `<div class="ctrl-haut"><label class="sr" for="s-horizon">Voir les soldes</label><select id="s-horizon" class="mini">${HORIZONS.map(([k,t])=>`<option value="${k}" ${k===hz?"selected":""}>${k==="0"?"Immédiat":t.replace("Dans ","")}</option>`).join("")}</select>
       ${F.comptes.length>1?`<button class="btn petit ${rg?"pri":""}" id="b-ranger" aria-pressed="${rg}" aria-label="${rg?"Terminer le rangement":"Changer l'ordre des comptes"}">${rg?"✓ OK":"↕️"}</button>`:""}
       ${rg?"":`<button class="btn pri petit" id="b-ajout" aria-label="Ajouter un compte">+ Compte</button>`}</div>`; }
+// Titre « Mes comptes » et légende des couleurs sur la même ligne, sous le nom du foyer
+const titreComptes=()=>`<div class="titre-comptes"><h2 style="margin:0">Mes comptes</h2><div class="legende" aria-hidden="true"><span><i style="background:var(--accent)"></i>${SEUIL_BAS} € et plus</span><span><i style="background:var(--warn)"></i>moins de ${SEUIL_BAS} €</span><span><i style="background:var(--bad)"></i>négatif</span></div></div>`;
 function blocComptes(){
   // Un compte = une carte (classés : communs d'abord, puis par membre)
   const cs=comptesTries(), rg=rangement;
   const hz=horizon(), pr=projection(dateHorizon(hz));
-  return `<div class="barre-comptes"><h2 style="margin:0">Mes comptes</h2></div>
-    <div class="legende" aria-hidden="true"><span><i style="background:var(--accent)"></i>${SEUIL_BAS} € et plus</span><span><i style="background:var(--warn)"></i>moins de ${SEUIL_BAS} €</span><span><i style="background:var(--bad)"></i>négatif</span></div>
-    ${(()=>{ const carte=c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+  return `    ${(()=>{ const carte=c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
       <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
         <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}${nbR?` · 🔁 ${nbR}`:""}</div>
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
