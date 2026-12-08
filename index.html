@@ -116,6 +116,7 @@ select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6p
 .bilan{display:flex;gap:12px}.bilan>div{flex:1;display:flex;flex-direction:column;gap:2px}.bilan b{font-size:20px}.bilan .s{color:var(--muted);font-size:13px}
 .reste{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent);color:var(--accent-text);font-weight:700}.reste b{font-size:22px}
 .reste.niv-bas{background:var(--warn)}.reste.niv-neg{background:var(--bad)}
+.avance-d{display:flex;flex-direction:column;align-items:flex-end;gap:6px}.ligne.fait{opacity:.7}
 .cat-tete{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
 .fleches{display:flex;flex-direction:column;gap:4px}
 .fleches .btn{padding:4px 12px;font-size:14px;line-height:1;border-radius:8px}
@@ -325,6 +326,7 @@ function ecranBudget(){
       <div><span class="s">Charges fixes</span><b class="num">−${montant(tDep)}</b></div></div>
       <div class="reste niv-${niveau(reste)}" style="margin-top:12px"><span>Reste à vivre par mois</span><b class="num">${montant(reste)}</b></div>
       <p class="hint" style="margin:8px 0 0">Pour les courses, les sorties et l'imprévu.${chf?" Montants en CHF convertis à environ 1 CHF = 1,09 €.":""}</p></div>
+    ${F.reguliers.length?blocAvance():""}
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">📌 Charges fixes</h2><div class="grow"></div><button class="btn pri petit" id="b-dep">+ Charge</button></div>
       ${groupes(dep,CATS_DEP)||'<p class="hint">Aucune charge fixe pour l\'instant.</p>'}</div>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">💼 Revenus fixes</h2><div class="grow"></div><button class="btn petit" id="b-rev">+ Revenu</button></div>
@@ -336,8 +338,43 @@ function ecranBudget(){
   document.getElementById("b-dep").onclick=()=>c0()?formRegulier(c0(),null,"budget","depense"):toast("Ajoutez d'abord un compte");
   document.getElementById("b-rev").onclick=()=>c0()?formRegulier(c0(),null,"budget","revenu"):toast("Ajoutez d'abord un compte");
   app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.r); formRegulier(F.comptes.find(c=>c.id===r.compteId)||c0(),r,"budget"); });
+  lierAvance();
   const inp=document.getElementById("i-cimport"); document.getElementById("b-cimport").onclick=()=>inp.click();
   inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ importerFichier(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier Budget Cocon."); } };
+}
+// Passer en avance : un prélèvement ou un versement des prochains jours est déjà arrivé sur le compte
+const AVANCE_JOURS=5;
+function prochesAVenir(){ const lim=aujourdhui(); lim.setDate(lim.getDate()+AVANCE_JOURS);
+  return F.reguliers.map(r=>[r,occurrences(r,lim)[0]]).filter(x=>x[1]).sort((a,b)=>a[1]-b[1]); }
+function passerEnAvance(r,d){
+  const src=F.comptes.find(c=>c.id===r.compteId); if(!src) return;
+  const dest=r.type==="virement"?F.comptes.find(c=>c.id===r.versId):null, ops=[], q=new Date().toISOString(), suf=` (prévu le ${dateTxt(d)})`;
+  const op=(c,m,lib)=>{ c.solde=r2(c.solde+m); noter(c,{date:q,type:"auto",libelle:lib+suf,montant:m}); ops.push(F.operations[F.operations.length-1].id); };
+  if(r.type==="revenu") op(src,r.montant,r.libelle);
+  else { op(src,-r.montant,r.libelle+(dest?` → ${dest.nom}`:"")); if(dest) op(dest,r.montant,r.libelle+` ← ${src.nom}`); }
+  r.avance={date:iso(d),avant:r.applique||"",ops}; r.applique=iso(d); enregistrer();
+}
+function annulerAvance(r){ const a=r.avance; if(!a) return;
+  a.ops.forEach(id=>{ const o=F.operations.find(x=>x.id===id), c=o&&F.comptes.find(x=>x.id===o.compteId); if(c) c.solde=r2(c.solde-o.montant); });
+  F.operations=F.operations.filter(o=>!a.ops.includes(o.id)); r.applique=a.avant; delete r.avance; enregistrer();
+}
+function blocAvance(){
+  const auj=aujourdhui(), proches=prochesAVenir(), faits=F.reguliers.filter(r=>r.avance&&dateDe(r.avance.date)>auj);
+  const jour=d=>{ const n=Math.round((d-auj)/864e5); return n===1?"demain":d.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}); };
+  const cpt=r=>F.comptes.find(c=>c.id===r.compteId)||{nom:"?",devise:"EUR"};
+  const ic=r=>r.type==="virement"?"🔁":r.type==="revenu"?(CATS_REV[catDe(r)]||["⬇️"])[0]:(CATS_DEP[catDe(r)]||["⬆️"])[0];
+  const mt=r=>`<b class="num" style="color:${r.type==="revenu"?"var(--accent)":"inherit"}">${r.type==="revenu"?"+":"−"}${montant(r.montant,cpt(r).devise)}</b>`;
+  return `<div class="card"><h2>⏰ Dans les ${AVANCE_JOURS} prochains jours</h2>
+    <p class="hint" style="margin-top:-6px">Déjà arrivé sur votre compte ? Cochez-le : il est compté tout de suite, et pas une deuxième fois à sa date.</p>
+    ${proches.map(([r,d])=>`<div class="ligne compte"><span class="ic" aria-hidden="true">${ic(r)}</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${jour(d)} · ${h(cpt(r).nom)}</div></div>
+      <div class="avance-d">${mt(r)}<button class="btn petit" data-av="${r.id}" data-d="${iso(d)}">✓ ${r.type==="revenu"?"Déjà reçu":"Déjà passé"}</button></div></div>`).join("")}
+    ${faits.map(r=>`<div class="ligne compte fait"><span class="ic" aria-hidden="true">✅</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">prévu ${jour(dateDe(r.avance.date))} · compté en avance</div></div>
+      <div class="avance-d">${mt(r)}<button class="btn ghost petit" data-an="${r.id}">Annuler</button></div></div>`).join("")}
+    ${proches.length||faits.length?"":'<p class="hint" style="margin:0">Rien de prévu d\'ici là.</p>'}</div>`;
+}
+function lierAvance(){
+  app.querySelectorAll("[data-av]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.av); passerEnAvance(r,dateDe(b.dataset.d)); toast(`« ${r.libelle} » compté en avance`); const y=window.scrollY; ecranBudget(); window.scrollTo(0,y); });
+  app.querySelectorAll("[data-an]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.an); annulerAvance(r); toast("Annulé : il sera compté à sa date"); const y=window.scrollY; ecranBudget(); window.scrollTo(0,y); });
 }
 function importerFichier(d){ if(d?.budgetCocon==="charges") apercuCharges(d); else apercuImport(d); }
 // Import de charges et revenus fixes : aperçu, choix du compte, rien n'est enregistré sans validation
@@ -415,7 +452,7 @@ function occurrences(r,limite){
   const res=[], debut=dateDe(r.prochaine), auj=aujourdhui();
   for(let k=0;k<2000;k++){
     let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
-    if(d>limite) break; if(d>auj) res.push(d); }
+    if(d>limite) break; if(d>auj&&!(r.applique&&d<=dateDe(r.applique))) res.push(d); } // une échéance déjà passée en avance n'est plus à venir
   return res;
 }
 // Noter une ligne dans l'historique d'un compte
