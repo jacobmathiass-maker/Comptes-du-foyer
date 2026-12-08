@@ -409,12 +409,13 @@ function ajouterDepense(c,{montant:m,libelle,categorie,date,type="depense"}){
   try{ localStorage.setItem("bc_dernier_compte",c.id); }catch(e){} return o; }
 // Paiement en plusieurs fois : 1re échéance tout de suite, les suivantes chaque mois (mouvement régulier avec une date de fin)
 const SEUIL_ETAL=200, FOIS=[2,3,4,5,6,10,12];
-// Mensualités : parts égales sans taux, ou crédit amortissable avec un taux annuel (ex : 9,71 %)
-function echeances(mt,n,taux=0){
-  if(taux>0){ const i=taux/100/12, par=r2(mt*i/(1-Math.pow(1+i,-n))); return {par,premiere:par,total:r2(par*n),cout:r2(par*n-mt)}; }
+// Mensualités : parts égales sans taux, ou crédit amortissable au TAEG indiqué (ex : 9,71 % → taux mensuel équivalent)
+function echeances(mt,n,taux=0,fixe=0){
+  if(fixe>0){ const par=r2(fixe); return {par,premiere:par,total:r2(par*n),cout:r2(par*n-mt)}; } // mensualité annoncée par la banque
+  if(taux>0){ const i=Math.pow(1+taux/100,1/12)-1, par=r2(mt*i/(1-Math.pow(1+i,-n))); return {par,premiere:par,total:r2(par*n),cout:r2(par*n-mt)}; }
   const par=Math.floor(mt/n*100)/100; return {par,premiere:r2(mt-par*(n-1)),total:mt,cout:0}; }
-function etaler(c,{montant:mt,libelle,categorie,date,fois:n,taux=0}){
-  const {par,premiere,total}=echeances(mt,n,taux), d=dateDe(iso(new Date(date)));
+function etaler(c,{montant:mt,libelle,categorie,date,fois:n,taux=0,fixe=0}){
+  const {par,premiere,total}=echeances(mt,n,taux,fixe), d=dateDe(iso(new Date(date)));
   const r={id:uid(),type:"depense",compteId:c.id,libelle,categorie:"etalement",montant:par,freq:"mois",prochaine:iso(plusMois(d,1)),fin:iso(plusMois(d,n-1)),versId:"",cree:new Date().toISOString(),etale:{total,achat:mt,taux,fois:n,cat:categorie}};
   const o=ajouterDepense(c,{montant:premiere,libelle:`${libelle} (1/${n})`,categorie,date}); o.etaleId=r.id; r.etale.depId=o.id; F.reguliers.push(r); return {par,premiere,r};
 }
@@ -427,7 +428,8 @@ function champsDep(o,auj){
       <div class="fld"><label for="d-mt">Montant</label><input id="d-mt" inputmode="decimal" placeholder="0,00" class="gros-champ ${sens}" value="${o?String(Math.abs(o.montant)).replace(".",","):""}"></div>
       ${o?(o.etaleId&&F.reguliers.some(r=>r.id===o.etaleId)?`<p class="hint" style="margin-top:-6px">📆 1re échéance d'un paiement étalé : les suivantes sont dans <b>Budget › Paiements étalés</b>.</p>`:""):`<div id="z-etal" class="etal" hidden><label class="chk"><input type="checkbox" id="d-etal"> 📆 Payer en plusieurs fois</label>
         <div id="z-fois" hidden><div class="fld" style="margin:8px 0 4px"><label for="d-fois">Nombre de fois</label><select id="d-fois">${FOIS.map(n=>`<option value="${n}" ${n===3?"selected":""}>${n} fois</option>`).join("")}</select></div>
-          <div class="fld" style="margin:0 0 6px"><label for="d-taux">Taux d'intérêt annuel (%)</label><input id="d-taux" inputmode="decimal" placeholder="0 si sans frais"><span class="hint">Ex : 9,71 pour un étalement Crédit Mutuel. Laissez vide si c'est gratuit.</span></div>
+          <div class="fld" style="margin:0 0 6px"><label for="d-taux">TAEG (%)</label><input id="d-taux" inputmode="decimal" placeholder="0"><span class="hint">Le TAEG indiqué par la banque (ex : 9,71). Mettez <b>0</b> si vous payez en plusieurs fois sans frais.</span></div>
+          <div class="fld" style="margin:0 0 6px"><label for="d-fixe">Mensualité de la banque (facultatif)</label><input id="d-fixe" inputmode="decimal" placeholder="Ex : 58,74"><span class="hint">Si votre banque vous donne le montant exact, mettez-le ici : il remplace le calcul.</span></div>
           <p class="hint" id="d-etal-txt" style="margin:0"></p></div></div>`}
       <div class="chips" role="radiogroup" aria-label="Catégorie" id="d-chips">${chipsDep(CATS,k0)}</div>
       <div class="fld"><label for="d-lib">Détail${o?"":" (facultatif)"}</label><input id="d-lib" maxlength="40" value="${o?h(o.libelle):""}" placeholder="${sens==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…"}"></div>
@@ -443,11 +445,11 @@ function lierFormDep(f,o,auj,apres){
     if(!o) btn.textContent=s==="rentree"?"Ajouter l'entrée d'argent":"Ajouter la dépense"; majEtal(); };
   const majEtal=()=>{ const z=f.querySelector("#z-etal"); if(!z) return; const s=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value);
     z.hidden=!(s==="depense"&&mt>SEUIL_ETAL); const on=!z.hidden&&f["d-etal"].checked; f.querySelector("#z-fois").hidden=!on;
-    if(on){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), {par,premiere,total,cout}=echeances(mt,n,tx), d=dateDe(f["d-date"].value||iso(aujourdhui())), c=F.comptes.find(x=>x.id===f["d-cpt"].value);
-      f.querySelector("#d-etal-txt").innerHTML=`${n} × <b>${montant(par,c.devise)}</b>${premiere!==par?` (1re : ${montant(premiere,c.devise)})`:""} : la 1re maintenant, puis le ${d.getDate()} de chaque mois jusqu'au ${dateTxt(plusMois(d,n-1))}.${cout>0?`<br>Avec ${String(tx).replace(".",",")} % : total payé <b>${montant(total,c.devise)}</b>, dont <b>${montant(cout,c.devise)}</b> d'intérêts.`:""}`;
+    if(on){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), fx=Math.max(0,lireMontant(f["d-fixe"].value)||0), {par,premiere,total,cout}=echeances(mt,n,tx,fx), d=dateDe(f["d-date"].value||iso(aujourdhui())), c=F.comptes.find(x=>x.id===f["d-cpt"].value);
+      f.querySelector("#d-etal-txt").innerHTML=`${n} × <b>${montant(par,c.devise)}</b>${premiere!==par?` (1re : ${montant(premiere,c.devise)})`:""} : la 1re maintenant, puis le ${d.getDate()} de chaque mois jusqu'au ${dateTxt(plusMois(d,n-1))}.${cout>0?`<br>${fx>0?"Avec la mensualité de la banque":`Avec un TAEG de ${String(tx).replace(".",",")} %`} : total payé <b>${montant(total,c.devise)}</b>, dont <b>${montant(cout,c.devise)}</b> d'intérêts.`:""}`;
       btn.textContent=`Payer en ${n} fois`; } else if(!o&&s==="depense") btn.textContent="Ajouter la dépense"; };
   f.querySelectorAll("[name=d-sens]").forEach(x=>x.onchange=maj);
-  if(f.querySelector("#z-etal")){ f["d-mt"].addEventListener("input",majEtal); f["d-etal"].onchange=majEtal; f["d-fois"].onchange=majEtal; f["d-taux"].addEventListener("input",majEtal); f["d-date"].addEventListener("change",majEtal); f["d-cpt"].addEventListener("change",majEtal); }
+  if(f.querySelector("#z-etal")){ f["d-mt"].addEventListener("input",majEtal); f["d-etal"].onchange=majEtal; f["d-fois"].onchange=majEtal; f["d-taux"].addEventListener("input",majEtal); f["d-fixe"].addEventListener("input",majEtal); f["d-date"].addEventListener("change",majEtal); f["d-cpt"].addEventListener("change",majEtal); }
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
     const type=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
     const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
@@ -455,7 +457,7 @@ function lierFormDep(f,o,auj,apres){
     const CATS=type==="rentree"?CATS_ENTREE:CATS_JOUR, garde=o&&iso(new Date(o.date))===d;
     const quand=garde?o.date:d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
     const lib=f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1];
-    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0); etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n,taux:tx}); enregistrer(); apres(type,mt,c,d,n); return; }
+    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value, tx=Math.max(0,lireMontant(f["d-taux"].value)||0), fx=Math.max(0,lireMontant(f["d-fixe"].value)||0); etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n,taux:tx,fixe:fx}); enregistrer(); apres(type,mt,c,d,n); return; }
     if(o) retirerDepense(o);
     const nv=ajouterDepense(c,{type,montant:r2(mt),libelle:lib,categorie:cat,date:quand});
     if(o?.etaleId){ nv.etaleId=o.etaleId; const r=F.reguliers.find(x=>x.id===o.etaleId); if(r) r.etale.depId=nv.id; }
