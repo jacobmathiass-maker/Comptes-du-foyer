@@ -122,7 +122,13 @@ select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6p
 .chip span{display:inline-block;padding:7px 11px;border:1px solid var(--line);border-radius:999px;font-size:14px;cursor:pointer;background:var(--surface)}
 .chip input:checked+span{background:var(--accent);border-color:var(--accent);color:var(--accent-text);font-weight:700}
 .chip input:focus-visible+span{outline:3px solid var(--accent)}
-.fld input.gros-champ{font-size:26px;font-weight:800;padding:10px 12px}
+.fld input.gros-champ{font-size:26px;font-weight:800;padding:10px 12px}.fld input.gros-champ.rentree{color:var(--accent)}
+.sens{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px;margin-bottom:12px}
+.sens label{flex:1}.sens input{position:absolute;opacity:0;pointer-events:none}
+.sens span{display:block;text-align:center;padding:9px 6px;border-radius:9px;font-weight:600;font-size:14px;cursor:pointer;color:var(--muted)}
+.sens input:checked+span{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.sens input[value=rentree]:checked+span{color:var(--accent)}
+.sens input:focus-visible+span{outline:3px solid var(--accent)}
 .mois-nav{display:flex;align-items:center;justify-content:space-between}
 .repart{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--muted)}.repart b{color:var(--text)}
 .cat-tete{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
@@ -385,81 +391,89 @@ function lierAvance(){
   app.querySelectorAll("[data-av]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.av); passerEnAvance(r,dateDe(b.dataset.d)); toast(`« ${r.libelle} » compté en avance`); const y=window.scrollY; ecranBudget(); window.scrollTo(0,y); });
   app.querySelectorAll("[data-an]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.an); annulerAvance(r); toast("Annulé : il sera compté à sa date"); const y=window.scrollY; ecranBudget(); window.scrollTo(0,y); });
 }
-/* ---------- Dépenses du jour : courses, essence, resto… (ponctuelles) ---------- */
+/* ---------- Dépenses du jour (et petites entrées d'argent) : courses, essence, jeu à gratter… ---------- */
 const CATS_JOUR={courses:["🛒","Courses"],essence:["⛽","Essence"],resto:["🍽️","Resto"],sante:["💊","Santé"],maison:["🛋️","Maison"],loisirs:["🎉","Loisirs"],shopping:["🛍️","Shopping"],enfants:["🧸","Enfants"],autres:["🧾","Autre"]};
+const CATS_ENTREE={jeux:["🎟️","Jeux & gains"],rembourse:["💶","Remboursement"],vente:["🏷️","Vente"],cadeau:["🎁","Cadeau"],extra:["💼","Petit boulot"],autre_e:["➕","Autre"]};
+const catJour=o=>o.type==="rentree"?(CATS_ENTREE[o.categorie]||CATS_ENTREE.autre_e):(CATS_JOUR[o.categorie]||CATS_JOUR.autres);
 let moisDep=null; // mois affiché (AAAA-MM)
 function compteParDefautDep(){ let id=""; try{ id=localStorage.getItem("bc_dernier_compte")||""; }catch(e){} return F.comptes.find(c=>c.id===id)||F.comptes.find(c=>c.proprio===session()&&c.type==="courant")||F.comptes.find(c=>c.type==="courant")||F.comptes[0]; }
 const depEUR=o=>Math.abs(o.montant)*(TAUX_EUR[F.comptes.find(c=>c.id===o.compteId)?.devise]||1);
 const moisDe=d=>iso(new Date(d)).slice(0,7);
+const estJour=o=>o.type==="depense"||o.type==="rentree";
 function resteMensuel(){ const t=l=>l.reduce((s,r)=>s+mensuelEUR(r),0); return r2(t(F.reguliers.filter(r=>r.type==="revenu"))-t(F.reguliers.filter(r=>r.type==="depense"))); }
-function ajouterDepense(c,{montant:m,libelle,categorie,date}){
-  c.solde=r2(c.solde-m); F.operations.push({id:uid(),compteId:c.id,date,type:"depense",categorie,libelle,montant:-m,apres:c.solde});
+function ajouterDepense(c,{montant:m,libelle,categorie,date,type="depense"}){
+  const v=type==="rentree"?m:-m; c.solde=r2(c.solde+v); F.operations.push({id:uid(),compteId:c.id,date,type,categorie,libelle,montant:v,apres:c.solde});
   try{ localStorage.setItem("bc_dernier_compte",c.id); }catch(e){} }
 function retirerDepense(o){ const c=F.comptes.find(x=>x.id===o.compteId); if(c) c.solde=r2(c.solde-o.montant); F.operations=F.operations.filter(x=>x!==o); }
+// Formulaire commun (nouvelle ligne ou modification)
+function champsDep(o,auj){
+  const sens=o?.type==="rentree"?"rentree":"depense", CATS=sens==="rentree"?CATS_ENTREE:CATS_JOUR, k0=o?(CATS[o.categorie]?o.categorie:Object.keys(CATS).pop()):Object.keys(CATS)[0];
+  return `<div class="sens" role="radiogroup" aria-label="Sens"><label><input type="radio" name="d-sens" value="depense" ${sens==="depense"?"checked":""}><span>➖ Dépense</span></label><label><input type="radio" name="d-sens" value="rentree" ${sens==="rentree"?"checked":""}><span>➕ Entrée d'argent</span></label></div>
+      <div id="err" class="err" role="alert" hidden></div>
+      <div class="fld"><label for="d-mt">Montant</label><input id="d-mt" inputmode="decimal" placeholder="0,00" class="gros-champ ${sens}" value="${o?String(Math.abs(o.montant)).replace(".",","):""}"></div>
+      <div class="chips" role="radiogroup" aria-label="Catégorie" id="d-chips">${chipsDep(CATS,k0)}</div>
+      <div class="fld"><label for="d-lib">Détail${o?"":" (facultatif)"}</label><input id="d-lib" maxlength="40" value="${o?h(o.libelle):""}" placeholder="${sens==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…"}"></div>
+      <div class="row2"><div class="fld" style="flex:1.4"><label for="d-cpt" id="l-cpt">${sens==="rentree"?"Arrive sur":"Payé avec"}</label><select id="d-cpt">${F.comptes.map(c=>`<option value="${c.id}" ${c.id===(o?o.compteId:compteParDefautDep().id)?"selected":""}>${h(c.nom)}</option>`).join("")}</select></div>
+        <div class="fld" style="flex:1"><label for="d-date">Date</label><input id="d-date" type="date" value="${o?iso(new Date(o.date)):auj}" max="${auj}"></div></div>`;
+}
+const chipsDep=(CATS,sel)=>Object.entries(CATS).map(([k,[i,t]])=>`<label class="chip"><input type="radio" name="d-cat" value="${k}" ${k===sel?"checked":""}><span>${i} ${t}</span></label>`).join("");
+function lierFormDep(f,o,auj,apres){
+  const err=f.querySelector("#err"), btn=f.querySelector("button.pri");
+  const maj=()=>{ const s=f.querySelector("[name=d-sens]:checked").value, CATS=s==="rentree"?CATS_ENTREE:CATS_JOUR;
+    f.querySelector("#d-chips").innerHTML=chipsDep(CATS,Object.keys(CATS)[0]); f["d-mt"].className="gros-champ "+s;
+    f.querySelector("#l-cpt").textContent=s==="rentree"?"Arrive sur":"Payé avec"; f["d-lib"].placeholder=s==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…";
+    if(!o) btn.textContent=s==="rentree"?"Ajouter l'entrée d'argent":"Ajouter la dépense"; };
+  f.querySelectorAll("[name=d-sens]").forEach(x=>x.onchange=maj);
+  f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
+    const type=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
+    const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
+    if(pb){ err.textContent=pb; err.hidden=false; return; }
+    const CATS=type==="rentree"?CATS_ENTREE:CATS_JOUR, garde=o&&iso(new Date(o.date))===d;
+    const quand=garde?o.date:d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
+    if(o) retirerDepense(o);
+    ajouterDepense(c,{type,montant:r2(mt),libelle:f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1],categorie:cat,date:quand});
+    enregistrer(); apres(type,mt,c,d); };
+}
 function ecranDepenses(){
   barreQui(); onglets("depenses");
   if(!F.comptes.length){ app.innerHTML=`<h1>Dépenses</h1><div class="card"><p class="note" style="margin:0">Ajoutez d'abord un compte depuis l'accueil.</p></div>`; return; }
   const auj=iso(aujourdhui()), mc=moisDep||auj.slice(0,7), estCeMois=mc===auj.slice(0,7);
-  const deps=F.operations.filter(o=>o.type==="depense"), duMois=deps.filter(o=>moisDe(o.date)===mc).sort((a,b)=>new Date(b.date)-new Date(a.date));
-  const totJour=r2(deps.filter(o=>iso(new Date(o.date))===auj).reduce((s,o)=>s+depEUR(o),0)), totMois=r2(duMois.reduce((s,o)=>s+depEUR(o),0));
-  const reste=resteMensuel(), aBudget=F.reguliers.some(r=>r.type==="revenu"), dispo=r2(reste-totMois);
-  const cDef=compteParDefautDep(), [an,mo]=mc.split("-").map(Number), nomMois=new Date(an,mo-1,1).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
+  const lignes=F.operations.filter(estJour), duMois=lignes.filter(o=>moisDe(o.date)===mc).sort((a,b)=>new Date(b.date)-new Date(a.date));
+  const somme=(l,t)=>r2(l.filter(o=>o.type===t).reduce((s,o)=>s+depEUR(o),0));
+  const duJour=lignes.filter(o=>iso(new Date(o.date))===auj), depJour=somme(duJour,"depense"), depMois=somme(duMois,"depense"), entMois=somme(duMois,"rentree");
+  const reste=resteMensuel(), aBudget=F.reguliers.some(r=>r.type==="revenu"), dispo=r2(reste-depMois+entMois);
+  const [an,mo]=mc.split("-").map(Number), nomMois=new Date(an,mo-1,1).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
   const jourTxt=d=>{ const j=iso(new Date(d)); if(j===auj) return "Aujourd'hui"; const hier=new Date(aujourdhui()); hier.setDate(hier.getDate()-1); if(j===iso(hier)) return "Hier"; return new Date(d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}); };
   let dj="";
   app.innerHTML=`<h1 style="margin-bottom:14px">Dépenses</h1>
-    <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate><h2>➕ Nouvelle dépense</h2>
-      <div id="err" class="err" role="alert" hidden></div>
-      <div class="fld"><label for="d-mt">Montant</label><input id="d-mt" inputmode="decimal" placeholder="0,00" class="gros-champ"></div>
-      <div class="chips" role="radiogroup" aria-label="Catégorie">${Object.entries(CATS_JOUR).map(([k,[i,t]],n)=>`<label class="chip"><input type="radio" name="d-cat" value="${k}" ${n===0?"checked":""}><span>${i} ${t}</span></label>`).join("")}</div>
-      <div class="fld"><label for="d-lib">Détail (facultatif)</label><input id="d-lib" maxlength="40" placeholder="Ex : Intermarché, plein Total…"></div>
-      <div class="row2"><div class="fld" style="flex:1.4"><label for="d-cpt">Payé avec</label><select id="d-cpt">${F.comptes.map(c=>`<option value="${c.id}" ${c===cDef?"selected":""}>${h(c.nom)}</option>`).join("")}</select></div>
-        <div class="fld" style="flex:1"><label for="d-date">Date</label><input id="d-date" type="date" value="${auj}" max="${auj}"></div></div>
+    <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate>${champsDep(null,auj)}
       <button class="btn pri full">Ajouter la dépense</button></form>
     <div class="card"><div class="mois-nav"><button class="btn ghost petit" id="m-av" aria-label="Mois précédent">‹</button><h2 style="margin:0;text-transform:capitalize">${nomMois}</h2><button class="btn ghost petit" id="m-ap" aria-label="Mois suivant" ${estCeMois?"disabled":""}>›</button></div>
-      <div class="bilan" style="margin-top:10px">${estCeMois?`<div><span class="s">Aujourd'hui</span><b class="num">${montant(totJour)}</b></div>`:""}<div><span class="s">${estCeMois?"Ce mois-ci":"Total du mois"}</span><b class="num">${montant(totMois)}</b></div></div>
+      <div class="bilan" style="margin-top:10px">${estCeMois?`<div><span class="s">Dépensé aujourd'hui</span><b class="num">${montant(depJour)}</b></div>`:""}<div><span class="s">Dépensé ${estCeMois?"ce mois-ci":"dans le mois"}</span><b class="num">${montant(depMois)}</b></div>
+        ${entMois?`<div><span class="s">Rentré</span><b class="num" style="color:var(--accent)">+${montant(entMois)}</b></div>`:""}</div>
       ${aBudget?`<div class="reste niv-${niveau(dispo)}" style="margin-top:12px"><span>${estCeMois?"Il reste à dépenser":"Reste à la fin du mois"}</span><b class="num">${montant(dispo)}</b></div>
-        <p class="hint" style="margin:8px 0 0">Reste à vivre du budget (${montant(reste)}) moins les dépenses du mois.</p>`:`<p class="hint" style="margin:10px 0 0">Ajoutez vos revenus et charges fixes dans Budget pour voir ce qu'il vous reste à dépenser.</p>`}
-      ${totMois?`<div class="repart">${Object.entries(CATS_JOUR).map(([k,[i,t]])=>{ const v=r2(duMois.filter(o=>(CATS_JOUR[o.categorie]?o.categorie:"autres")===k).reduce((s,o)=>s+depEUR(o),0)); return v?`<span>${i} ${t} <b class="num">${montant(v)}</b></span>`:""; }).join("")}</div>`:""}</div>
+        <p class="hint" style="margin:8px 0 0">Reste à vivre du budget (${montant(reste)}) moins les dépenses du mois${entMois?", plus les entrées d'argent":""}.</p>`:`<p class="hint" style="margin:10px 0 0">Ajoutez vos revenus et charges fixes dans Budget pour voir ce qu'il vous reste à dépenser.</p>`}
+      ${depMois?`<div class="repart">${Object.entries(CATS_JOUR).map(([k,[i,t]])=>{ const v=r2(duMois.filter(o=>o.type==="depense"&&(CATS_JOUR[o.categorie]?o.categorie:"autres")===k).reduce((s,o)=>s+depEUR(o),0)); return v?`<span>${i} ${t} <b class="num">${montant(v)}</b></span>`:""; }).join("")}</div>`:""}</div>
     <div class="card"><h2>🧾 Détail</h2>
-      ${duMois.map(o=>{ const c=F.comptes.find(x=>x.id===o.compteId)||{nom:"?",devise:"EUR"}, j=jourTxt(o.date), e=j!==dj?`<div class="jour">${h(j)}</div>`:""; dj=j; const k=CATS_JOUR[o.categorie]?o.categorie:"autres";
-        return `${e}<button class="ligne compte" data-o="${o.id}"><span class="ic" aria-hidden="true">${CATS_JOUR[k][0]}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${h(c.nom)}</div></div><b class="num">−${montant(Math.abs(o.montant),c.devise)}</b></button>`; }).join("")
-        ||'<p class="hint" style="margin:0">Aucune dépense ce mois-ci.</p>'}</div>`;
-  const f=document.getElementById("f-dep"), err=document.getElementById("err");
-  f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
-    const mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
-    const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
-    if(pb){ err.textContent=pb; err.hidden=false; return; }
-    const quand=d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
-    ajouterDepense(c,{montant:r2(mt),libelle:f["d-lib"].value.trim().replace(/\s+/g," ")||CATS_JOUR[cat][1],categorie:cat,date:quand});
-    enregistrer(); toast(`−${montant(mt,c.devise)} · ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); };
+      ${duMois.map(o=>{ const c=F.comptes.find(x=>x.id===o.compteId)||{nom:"?",devise:"EUR"}, j=jourTxt(o.date), e=j!==dj?`<div class="jour">${h(j)}</div>`:""; dj=j; const ent=o.type==="rentree";
+        return `${e}<button class="ligne compte" data-o="${o.id}"><span class="ic" aria-hidden="true">${catJour(o)[0]}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${ent?"Entrée · ":""}${h(c.nom)}</div></div><b class="num" style="color:${ent?"var(--accent)":"inherit"}">${ent?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></button>`; }).join("")
+        ||'<p class="hint" style="margin:0">Rien ce mois-ci.</p>'}</div>`;
+  lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d)=>{ toast(`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); });
   const decale=n=>{ const d=new Date(an,mo-1+n,1); moisDep=iso(d).slice(0,7); ecranDepenses(); };
   document.getElementById("m-av").onclick=()=>decale(-1); document.getElementById("m-ap").onclick=()=>decale(1);
   app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
 }
 function formDepense(o){
   barreQui(); onglets("depenses"); window.scrollTo(0,0);
-  const auj=iso(aujourdhui()), d0=iso(new Date(o.date)), k0=CATS_JOUR[o.categorie]?o.categorie:"autres";
+  const auj=iso(aujourdhui());
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Dépenses</button></p>
-    <form class="card" id="f-dep" autocomplete="off" novalidate><h2>✏️ Dépense</h2>
-      <div id="err" class="err" role="alert" hidden></div>
-      <div class="fld"><label for="d-mt">Montant</label><input id="d-mt" inputmode="decimal" class="gros-champ" value="${String(Math.abs(o.montant)).replace(".",",")}"></div>
-      <div class="chips" role="radiogroup" aria-label="Catégorie">${Object.entries(CATS_JOUR).map(([k,[i,t]])=>`<label class="chip"><input type="radio" name="d-cat" value="${k}" ${k===k0?"checked":""}><span>${i} ${t}</span></label>`).join("")}</div>
-      <div class="fld"><label for="d-lib">Détail</label><input id="d-lib" maxlength="40" value="${h(o.libelle)}"></div>
-      <div class="row2"><div class="fld" style="flex:1.4"><label for="d-cpt">Payé avec</label><select id="d-cpt">${F.comptes.map(c=>`<option value="${c.id}" ${c.id===o.compteId?"selected":""}>${h(c.nom)}</option>`).join("")}</select></div>
-        <div class="fld" style="flex:1"><label for="d-date">Date</label><input id="d-date" type="date" value="${d0}" max="${auj}"></div></div>
+    <form class="card" id="f-dep" autocomplete="off" novalidate><h2>✏️ Modifier</h2>${champsDep(o,auj)}
       <button class="btn pri full">Enregistrer</button>
-      <button type="button" class="btn ghost danger full" id="b-suppr" style="margin-top:10px">Supprimer cette dépense</button></form>`;
+      <button type="button" class="btn ghost danger full" id="b-suppr" style="margin-top:10px">Supprimer</button></form>`;
   document.getElementById("retour").onclick=ecranDepenses;
-  const f=document.getElementById("f-dep"), err=document.getElementById("err");
-  f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
-    const mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
-    const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
-    if(pb){ err.textContent=pb; err.hidden=false; return; }
-    retirerDepense(o);
-    ajouterDepense(c,{montant:r2(mt),libelle:f["d-lib"].value.trim().replace(/\s+/g," ")||CATS_JOUR[cat][1],categorie:cat,date:d===d0?o.date:new Date(dateDe(d).getTime()+12*36e5).toISOString()});
-    enregistrer(); toast("Dépense modifiée"); ecranDepenses(); };
-  document.getElementById("b-suppr").onclick=()=>{ if(!confirm(`Supprimer « ${o.libelle} » (${montant(Math.abs(o.montant))}) ? Le montant sera remis sur le compte.`)) return;
-    retirerDepense(o); enregistrer(); toast("Dépense supprimée"); ecranDepenses(); };
+  lierFormDep(document.getElementById("f-dep"),o,auj,()=>{ toast("Modifié"); ecranDepenses(); });
+  document.getElementById("b-suppr").onclick=()=>{ if(!confirm(`Supprimer « ${o.libelle} » (${montant(Math.abs(o.montant))}) ? Le compte sera remis comme avant.`)) return;
+    retirerDepense(o); enregistrer(); toast("Supprimé"); ecranDepenses(); };
 }
 function importerFichier(d){ if(d?.budgetCocon==="charges") apercuCharges(d); else apercuImport(d); }
 // Import de charges et revenus fixes : aperçu, choix du compte, rien n'est enregistré sans validation
@@ -714,8 +728,8 @@ function ecranCompte(c){
       return `<div class="ligne"><div class="mid"><b>${h(r.libelle)}</b><div class="s">${dateTxt(d)}</div></div><b class="num" style="color:${entre?"var(--accent)":"var(--bad)"}">${entre?"+":"−"}${montant(r.montant,c.devise)}</b></div>`; }).join("")}</div>`:""}
     <div class="card"><h2>🕘 Historique</h2>
       ${ops.length?ops.map(o=>{ const j=jour(o.date), entete=j!==dernierJour?`<div class="jour">${h(j)}</div>`:""; dernierJour=j;
-        const ic=o.type==="solde"?"🏦":o.type==="depense"?(CATS_JOUR[o.categorie]||CATS_JOUR.autres)[0]:o.montant>=0?"⬇️":"⬆️";
-        return `${entete}<div class="ligne"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${o.type==="auto"?"Mouvement régulier":o.type==="solde"?"Solde indiqué":o.type==="depense"?"Dépense":""} · solde après : ${montant(o.apres,c.devise)}</div></div>
+        const ic=o.type==="solde"?"🏦":estJour(o)?catJour(o)[0]:o.montant>=0?"⬇️":"⬆️";
+        return `${entete}<div class="ligne"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${o.type==="auto"?"Mouvement régulier":o.type==="solde"?"Solde indiqué":o.type==="depense"?"Dépense":o.type==="rentree"?"Entrée d'argent":""} · solde après : ${montant(o.apres,c.devise)}</div></div>
           <b class="num" style="color:${o.type==="solde"&&o.libelle==="Solde de départ"?"inherit":o.montant>=0?"var(--accent)":"var(--bad)"}">${o.type==="solde"&&o.libelle==="Solde de départ"?"":o.montant>=0?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></div>`; }).join("")
       :`<p class="note" style="margin:0">Rien pour l'instant. Chaque mise à jour du solde et chaque mouvement régulier (salaire, loyer…) s'ajoutera ici à sa date.</p>`}
     </div>`;
@@ -854,7 +868,7 @@ async function rpc(s,fn,corps){
 async function enLigne(s){ const r=await rpc(s,"lire_foyer",{p_id:s.id}); return Array.isArray(r)&&r[0]?{data:r[0].data,maj:+r[0].maj}:null; }
 async function envoyer(s,base){ const n=await rpc(s,"ecrire_foyer",{p_id:s.id,p_data:await chiffrer(s,F),p_base:base}); return +n; }
 // Formulaire en cours de saisie ? (le formulaire rapide des dépenses vide ne compte pas)
-const enEdition=()=>{ const f=app.querySelector("form"); return !!f&&!(f.dataset.rapide&&!f.querySelector("input").value.trim()&&!f.querySelector("#d-lib").value.trim()); };
+const enEdition=()=>{ const f=app.querySelector("form"); return !!f&&!(f.dataset.rapide&&!f.querySelector("#d-mt").value.trim()&&!f.querySelector("#d-lib").value.trim()); };
 function rafraichir(){ const o=ongletActif, y=window.scrollY; F=lire(); if(F?.comptes) appliquerReguliers();
   if(F&&moi()&&o==="depenses"){ ecranDepenses(); window.scrollTo(0,y); } else if(F&&moi()&&o==="budget"){ ecranBudget(); window.scrollTo(0,y); } else rendu(); }
 let fileSync=Promise.resolve(), minuterieSync=0;
