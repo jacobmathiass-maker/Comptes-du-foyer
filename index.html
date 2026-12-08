@@ -391,90 +391,120 @@ function echeancesEntre(r,a,b){ let n=0; const debut=dateDe(r.prochaine), pas=k=
   for(let k=0;k<2000;k++){ const d=pas(k); if(d>b||(r.fin&&d>dateDe(r.fin))) break; if(d>a) n++; } return n; }
 // Reste à payer : celui indiqué, moins les mensualités prélevées depuis ; sinon calculé jusqu'à la date de fin
 function resteCredit(r){
-  if(r.credit){ const auj=aujourdhui(), lim=r.applique&&dateDe(r.applique)>auj?dateDe(r.applique):auj; // mensualité passée en avance : déjà déduite
+  if(r.credit?.reste!=null){ const auj=aujourdhui(), lim=r.applique&&dateDe(r.applique)>auj?dateDe(r.applique):auj; // mensualité passée en avance : déjà déduite
     return r2(Math.max(0,r.credit.reste-echeancesEntre(r,dateDe(r.credit.au),lim)*r.montant)); }
   if(r.fin) return r2(occurrences(r,dateDe(r.fin)).length*r.montant);
   return null; }
 const departCredit=r=>r.credit?.total||r.etale?.total||null;
 let rangeCredits=false;
+const estEtale=r=>catDe(r)==="etalement";
 // Ordre choisi à la main (F.ordreCredits), sinon du plus gros reste à payer au plus petit
 function trierCredits(l){ const o=F.ordreCredits||[], k=x=>{ const i=o.indexOf(x.r.id); return i<0?1e6:i; };
   return l.sort((a,b)=>k(a)-k(b)||(b.reste??0)-(a.reste??0)); }
 function ecranCredits(garder){
   barreQui(); onglets("credits"); if(garder!==true) window.scrollTo(0,0);
-  const auj=aujourdhui(), cr=F.reguliers.filter(r=>estCredit(r)&&(actifR(r)||(r.credit&&resteCredit(r)>0))).map(r=>({r,c:F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"},reste:resteCredit(r)}));
-  const enCours=trierCredits(cr.filter(x=>x.reste===null||x.reste>0.004)), finis=cr.filter(x=>x.reste!==null&&x.reste<=0.004);
-  const eur=x=>x.reste*(TAUX_EUR[x.c.devise]||1), total=r2(enCours.filter(x=>x.reste!==null).reduce((s,x)=>s+eur(x),0)), mens=r2(enCours.reduce((s,x)=>s+mensuelEUR(x.r),0)), inconnus=enCours.filter(x=>x.reste===null).length;
-  const carte=({r,c,reste})=>{ const ic=catDe(r)==="etalement"?"📆":"💳", proch=occurrences(r,plusMois(auj,13))[0], dep=departCredit(r);
-    const n=reste===null?null:r.fin&&!r.credit?occurrences(r,dateDe(r.fin)).length:Math.ceil(reste/r.montant-1e-9), fin=n&&proch?plusMois(proch,(n-1)*({mois:1,trimestre:3,an:12}[r.freq]||1)):null;
+  const auj=aujourdhui(), cr=F.reguliers.filter(r=>estCredit(r)&&(actifR(r)||(r.credit?.reste!=null&&resteCredit(r)>0))).map(r=>({r,c:F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"},reste:resteCredit(r)}));
+  const encore=x=>x.reste===null||x.reste>0.004, finis=cr.filter(x=>!encore(x));
+  const credits=trierCredits(cr.filter(x=>encore(x)&&!estEtale(x.r))), etales=trierCredits(cr.filter(x=>encore(x)&&estEtale(x.r))), enCours=[...credits,...etales];
+  const eur=x=>x.reste*(TAUX_EUR[x.c.devise]||1), totR=l=>r2(l.filter(x=>x.reste!==null).reduce((s,x)=>s+eur(x),0)), totM=l=>r2(l.reduce((s,x)=>s+mensuelEUR(x.r),0));
+  const total=totR(enCours), mens=totM(enCours), inconnus=enCours.filter(x=>x.reste===null).length;
+  const carte=(liste)=>({r,c,reste})=>{ const ic=estEtale(r)?"📆":"💳", proch=occurrences(r,plusMois(auj,13))[0], dep=departCredit(r), indique=r.credit?.reste!=null;
+    const n=reste===null?null:r.fin&&!indique?occurrences(r,dateDe(r.fin)).length:Math.ceil(reste/r.montant-1e-9), fin=n&&proch?plusMois(proch,(n-1)*({mois:1,trimestre:3,an:12}[r.freq]||1)):null;
     const pct=dep&&reste!==null?Math.max(0,Math.min(100,Math.round((1-reste/dep)*100))):null;
-    const k=enCours.findIndex(x=>x.r===r), rg=rangeCredits&&k>=0, tag=rg?"div":"button";
+    const k=liste?liste.findIndex(x=>x.r===r):-1, rg=rangeCredits&&k>=0, tag=rg?"div":"button";
     return `<${tag} class="card ligne-credit" ${rg?"":`data-cr="${r.id}"`} style="display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:${rg?"default":"pointer"}">
-      <div class="credit-tete"><span class="cat-ic" aria-hidden="true">${reste!==null&&reste<=0.004?"✅":ic}</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${h(c.nom)}${proch?` · prochain le ${dateTxt(proch)}`:""}</div></div>${rg?`<div class="fleches"><button class="btn" data-mc="${r.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(r.libelle)}">▲</button><button class="btn" data-mc="${r.id}" data-d="1" ${k===enCours.length-1?"disabled":""} aria-label="Descendre ${h(r.libelle)}">▼</button></div>`:`<span class="chev" aria-hidden="true">›</span>`}</div>
-      ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % remboursé"><i style="width:${pct}%"></i></div><div class="s">${pct} % remboursé · ${montant(r2(dep-reste),c.devise)} déjà payés sur ${montant(dep,c.devise)}</div>`:reste!==null?`<div class="s" style="margin-top:8px">Ajoutez le montant emprunté pour voir combien est déjà remboursé.</div>`:""}
+      <div class="credit-tete"><span class="cat-ic" aria-hidden="true">${reste!==null&&reste<=0.004?"✅":ic}</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${h(c.nom)}${proch?` · prochain le ${dateTxt(proch)}`:""}</div></div>${rg?`<div class="fleches"><button class="btn" data-mc="${r.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(r.libelle)}">▲</button><button class="btn" data-mc="${r.id}" data-d="1" ${k===liste.length-1?"disabled":""} aria-label="Descendre ${h(r.libelle)}">▼</button></div>`:`<span class="chev" aria-hidden="true">›</span>`}</div>
+      ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % remboursé"><i style="width:${pct}%"></i></div><div class="s">${pct} % remboursé · ${montant(r2(dep-reste),c.devise)} déjà payés sur ${montant(dep,c.devise)}</div>`:reste!==null&&!estEtale(r)?`<div class="s" style="margin-top:8px">Ajoutez le montant emprunté pour voir combien est déjà remboursé.</div>`:""}
       <div class="chiffres"><div><span class="s">Mensualité</span><b class="num">${montant(r.montant,c.devise)}</b></div>
         <div><span class="s">Reste à payer</span><b class="num" style="color:${reste===null?"var(--muted)":"var(--bad)"}">${reste===null?"à indiquer":montant(reste,c.devise)}</b></div>
-        <div><span class="s">Fin ${r.fin&&!r.credit?"prévue":"estimée"}</span><b>${fin?fin.toLocaleDateString("fr-FR",{month:"short",year:"numeric"}):"—"}</b></div></div>
+        <div><span class="s">Fin ${r.fin&&!indique?"prévue":"estimée"}</span><b>${fin?fin.toLocaleDateString("fr-FR",{month:"short",year:"numeric"}):"—"}</b></div></div>
       ${n?`<div class="s" style="margin-top:6px">Encore ${n} mensualité${n>1?"s":""}</div>`:""}</${tag}>`; };
-  app.innerHTML=`<h1 style="margin-bottom:14px">Crédits</h1>
+  const section=(titre,l,vide,id)=>`<div class="sec-titre"><div><h2>${titre}</h2>${l.length?`<span class="tot num">${montant(totM(l))} /mois${totR(l)?` · reste ${montant(totR(l))}`:""}</span>`:""}</div><div class="grow"></div>
+      ${l.length>1?`<button class="btn petit ${rangeCredits===id?"pri":""}" data-rg="${id}" aria-pressed="${rangeCredits===id}" aria-label="${rangeCredits===id?"Terminer le rangement":"Changer l'ordre"}">${rangeCredits===id?"✓ OK":"↕️"}</button>`:""}</div>
+    ${rangeCredits===id?'<p class="hint" style="margin:-4px 2px 10px">Utilisez ▲ ▼ pour ranger, puis touchez « ✓ OK ».</p>':""}
+    ${l.map(carte(rangeCredits===id?l:null)).join("")||`<div class="card"><p class="hint" style="margin:0">${vide}</p></div>`}`;
+  app.innerHTML=`<div class="barre-comptes" style="margin:0 0 14px"><h1 style="margin:0">Crédits</h1><div class="grow"></div><button class="btn pri petit" id="b-cr">+ Ajouter</button></div>
     <div class="card"><div class="bilan"><div><span class="s">Reste à payer</span><b class="num" style="color:var(--bad)">${montant(total)}</b></div>
       <div><span class="s">Mensualités</span><b class="num">${montant(mens)}<span class="s"> /mois</span></b></div></div>
-      <p class="hint" style="margin:8px 0 0">${enCours.length} crédit${enCours.length>1?"s":""} en cours${inconnus?` · ${inconnus} sans reste à payer indiqué : touchez-${inconnus>1?"les":"le"} pour l'ajouter`:""}. Chaque mensualité prélevée fait baisser le reste à payer toute seule.${enCours.some(x=>x.c.devise!=="EUR")?" CHF convertis à environ 1,09 €.":""}</p></div>
-    <div class="sec-titre"><div><h2>💳 En cours</h2></div><div class="grow"></div>${enCours.length>1?`<button class="btn petit ${rangeCredits?"pri":""}" id="b-rcr" aria-pressed="${rangeCredits}" aria-label="${rangeCredits?"Terminer le rangement":"Changer l'ordre des crédits"}">${rangeCredits?"✓ OK":"↕️"}</button>`:""}${rangeCredits?"":`<button class="btn pri petit" id="b-cr">+ Crédit</button>`}</div>
-    ${rangeCredits?'<p class="hint" style="margin:-4px 2px 10px">Utilisez ▲ ▼ pour ranger vos crédits, puis touchez « ✓ OK ».</p>':""}
-    ${enCours.map(carte).join("")||'<div class="card"><p class="hint" style="margin:0">Aucun crédit pour l\'instant. Les charges fixes de la catégorie « Crédits » et les paiements étalés apparaissent ici.</p></div>'}
-    ${finis.length?`<div class="sec-titre"><div><h2>✅ Remboursés</h2></div></div>${finis.map(carte).join("")}`:""}`;
+      ${credits.length&&etales.length?`<div class="repart"><span>💳 Crédits <b class="num">${montant(totM(credits))}</b></span><span>📆 Paiements étalés <b class="num">${montant(totM(etales))}</b></span></div>`:""}
+      <p class="hint" style="margin:8px 0 0">${inconnus?`${inconnus} sans reste à payer indiqué : touchez-${inconnus>1?"les":"le"} pour l'ajouter. `:""}Chaque mensualité prélevée fait baisser le reste à payer toute seule.${enCours.some(x=>x.c.devise!=="EUR")?" CHF convertis à environ 1,09 €.":""}</p></div>
+    ${section("💳 Crédits",credits,"Aucun crédit pour l'instant. Touchez « + Ajouter ».","cr")}
+    ${section("📆 Paiements étalés",etales,"Aucun paiement étalé. Ils s'ajoutent ici, ou depuis Dépenses avec « Payer en plusieurs fois ».","et")}
+    ${finis.length?`<div class="sec-titre"><div><h2>✅ Remboursés</h2></div></div>${finis.map(carte(null)).join("")}`:""}`;
   const c0=()=>F.comptes.find(c=>c.type==="courant")||F.comptes[0];
-  const bc=document.getElementById("b-cr"); if(bc) bc.onclick=()=>c0()?formCredit(null):toast("Ajoutez d'abord un compte");
-  const br=document.getElementById("b-rcr"); if(br) br.onclick=()=>{ rangeCredits=!rangeCredits; ecranCredits(true); };
-  app.querySelectorAll("[data-mc]").forEach(b=>b.onclick=()=>{ const ids=enCours.map(x=>x.r.id), i=ids.indexOf(b.dataset.mc), j=i+(+b.dataset.d);
-    if(i<0||j<0||j>=ids.length) return; [ids[i],ids[j]]=[ids[j],ids[i]]; F.ordreCredits=ids; enregistrer(); ecranCredits(true); });
+  document.getElementById("b-cr").onclick=()=>c0()?formCredit(null):toast("Ajoutez d'abord un compte");
+  app.querySelectorAll("[data-rg]").forEach(b=>b.onclick=()=>{ rangeCredits=rangeCredits===b.dataset.rg?false:b.dataset.rg; ecranCredits(true); });
+  app.querySelectorAll("[data-mc]").forEach(b=>b.onclick=()=>{ const l=rangeCredits==="et"?etales:credits, ids=l.map(x=>x.r.id), i=ids.indexOf(b.dataset.mc), j=i+(+b.dataset.d);
+    if(i<0||j<0||j>=ids.length) return; [ids[i],ids[j]]=[ids[j],ids[i]]; const autres=(rangeCredits==="et"?credits:etales).map(x=>x.r.id);
+    F.ordreCredits=rangeCredits==="et"?[...autres,...ids]:[...ids,...autres]; enregistrer(); ecranCredits(true); });
   app.querySelectorAll("[data-cr]").forEach(b=>b.onclick=()=>formCredit(F.reguliers.find(x=>x.id===b.dataset.cr)));
 }
-// Un crédit : mensualité (prélevée toute seule) + reste à payer, remplis ensemble
+// Un crédit ou un paiement étalé : mensualité (prélevée toute seule) + reste à payer (ou nombre de mensualités restantes)
 function formCredit(r){
   barreQui(); onglets("credits"); window.scrollTo(0,0);
   const nouveau=!r, et=!!r?.etale, c=F.comptes.find(x=>x.id===r?.compteId)||F.comptes.find(x=>x.type==="courant")||F.comptes[0], reste=r?resteCredit(r):null, auj=iso(aujourdhui());
   const num=v=>v==null||v===""?"":String((+v).toFixed(2)).replace(".",",");
+  const genre=r&&estEtale(r)?"etale":"credit", proch=r?occurrences(r,plusMois(aujourdhui(),13))[0]:null;
+  const nbRestant=r&&r.fin&&r.credit?.reste==null?occurrences(r,dateDe(r.fin)).length:"";
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Crédits</button></p>
-    <form class="card" id="f-cr" autocomplete="off" novalidate><h2>${nouveau?"➕ Nouveau crédit":"💳 "+h(r.libelle)}</h2>
+    <form class="card" id="f-cr" autocomplete="off" novalidate><h2>${nouveau?"➕ Ajouter":(genre==="etale"?"📆 ":"💳 ")+h(r.libelle)}</h2>
       ${et?`<p class="note" style="margin-top:-4px">Paiement étalé · ${montant(r.montant,c.devise)} · ${quand(r)} · ${h(c.nom)}</p>`:""}
       <div id="err" class="err" role="alert" hidden></div>
-      ${et?"":`<div class="fld"><label for="cr-lib">Nom du crédit</label><input id="cr-lib" maxlength="40" value="${nouveau?"":h(r.libelle)}" placeholder="Ex : Cetelem meubles, Cofidis…"></div>
+      ${et?"":`<div class="sens" role="radiogroup" aria-label="Type"><label><input type="radio" name="cr-genre" value="credit" ${genre==="credit"?"checked":""}><span>💳 Crédit</span></label><label><input type="radio" name="cr-genre" value="etale" ${genre==="etale"?"checked":""}><span>📆 Paiement étalé</span></label></div>
+      <p class="hint" id="cr-genre-txt" style="margin:-4px 0 12px"></p>
+      <div class="fld"><label for="cr-lib" id="l-lib">Nom</label><input id="cr-lib" maxlength="40" value="${nouveau?"":h(r.libelle)}"></div>
       <div class="fld"><label for="cr-cpt">Prélevé sur le compte</label><select id="cr-cpt">${F.comptes.map(x=>`<option value="${x.id}" ${x.id===c.id?"selected":""}>${h(x.nom)} (${DEVISES[x.devise]})</option>`).join("")}</select></div>
       <h3 class="sous-titre">📅 Mensualités</h3>
       <div class="row2"><div class="fld" style="flex:1"><label for="cr-mt">Mensualité</label><input id="cr-mt" inputmode="decimal" placeholder="0,00" value="${nouveau?"":num(r.montant)}"></div>
-        <div class="fld" style="flex:1"><label for="cr-date">Prochain prélèvement</label><input id="cr-date" type="date" value="${nouveau?"":h(occurrences(r,plusMois(aujourdhui(),13))[0]?iso(occurrences(r,plusMois(aujourdhui(),13))[0]):r.prochaine)}"></div></div>
+        <div class="fld" style="flex:1"><label for="cr-date">Prochain prélèvement</label><input id="cr-date" type="date" value="${nouveau?"":h(proch?iso(proch):r.prochaine)}"></div></div>
       <p class="hint" style="margin:-6px 0 12px">Chaque mois à cette date, la mensualité est retirée du compte et du reste à payer.</p>
-      <h3 class="sous-titre">💰 Reste à payer</h3>`}
-      <div class="fld"><label for="cr-reste">Reste à payer${et?" (facultatif)":""}</label><input id="cr-reste" inputmode="decimal" class="gros-champ depense" placeholder="0,00" value="${r?.credit?num(r.credit.reste):reste===null?"":num(reste)}">
+      <div id="z-nb"><div class="fld"><label for="cr-nb">Nombre de mensualités restantes</label><input id="cr-nb" inputmode="numeric" placeholder="Ex : 3" value="${nbRestant}">
+        <span class="hint">En comptant le prochain prélèvement. Ensuite, plus rien n'est prélevé.</span></div><p class="hint" id="cr-nb-txt" style="margin:-6px 0 12px"></p></div>
+      <h3 class="sous-titre" id="t-reste">💰 Reste à payer</h3>`}
+      <div id="z-reste"><div class="fld"><label for="cr-reste">Reste à payer${et?" (facultatif)":""}</label><input id="cr-reste" inputmode="decimal" class="gros-champ depense" placeholder="0,00" value="${r?.credit?.reste!=null?num(r.credit.reste):reste===null||genre==="etale"?"":num(reste)}">
         <span class="hint">Le « capital restant dû » ou « montant restant à rembourser » de votre relevé ou de l'espace client.</span></div>
       <div class="fld"><label for="cr-au">Montant lu à la date du</label><input id="cr-au" type="date" value="${r?.credit?.au&&r.credit.au<=auj?h(r.credit.au):auj}" max="${auj}">
-        <span class="hint">La date du relevé. Les mensualités prélevées <b>après</b> cette date sont retirées toutes seules.</span></div>
-      <div class="fld"><label for="cr-total">Montant emprunté au départ (facultatif)</label><input id="cr-total" inputmode="decimal" placeholder="Ex : 5 000,00" value="${num(r?.credit?.total)}">
-        <span class="hint">Pour voir le pourcentage déjà remboursé. Sur le contrat : « montant du crédit ».</span></div>
-      <button class="btn pri full">${nouveau?"Ajouter le crédit":"Enregistrer"}</button>
-      ${nouveau||et?"":`<button type="button" class="btn ghost danger full" id="b-crsuppr" style="margin-top:10px">Supprimer ce crédit</button>`}</form>`;
+        <span class="hint">La date du relevé. Les mensualités prélevées <b>après</b> cette date sont retirées toutes seules.</span></div></div>
+      <div class="fld"><label for="cr-total" id="l-total">Montant emprunté au départ (facultatif)</label><input id="cr-total" inputmode="decimal" placeholder="Ex : 5 000,00" value="${num(r?.credit?.total)}">
+        <span class="hint">Pour voir le pourcentage déjà remboursé.</span></div>
+      <button class="btn pri full" id="b-crok">Enregistrer</button>
+      ${nouveau||et?"":`<button type="button" class="btn ghost danger full" id="b-crsuppr" style="margin-top:10px">Supprimer</button>`}</form>`;
   document.getElementById("retour").onclick=ecranCredits;
   const f=document.getElementById("f-cr"), err=document.getElementById("err"), pb=t=>{ err.textContent=t; err.hidden=false; err.scrollIntoView({block:"center"}); };
+  const g=()=>et?"etale":f.querySelector("[name=cr-genre]:checked").value;
+  const maj=()=>{ if(et) return; const e=g()==="etale";
+    f.querySelector("#cr-genre-txt").textContent=e?"Un achat payé en plusieurs fois (Etalis, 4 fois sans frais…) : un nombre de mensualités connu.":"Un prêt (Cetelem, Cofidis, crédit renouvelable…) : vous indiquez le reste à payer de votre relevé.";
+    f.querySelector("#l-lib").textContent=e?"Nom de l'achat":"Nom du crédit"; f["cr-lib"].placeholder=e?"Ex : Etalis canapé, Alma…":"Ex : Cetelem meubles, Cofidis…";
+    f.querySelector("#z-nb").hidden=!e; f.querySelector("#z-reste").hidden=e; f.querySelector("#t-reste").textContent=e?"💰 Montant":"💰 Reste à payer";
+    f.querySelector("#l-total").textContent=e?"Prix total à payer (facultatif)":"Montant emprunté au départ (facultatif)";
+    if(nouveau) f.querySelector("#b-crok").textContent=e?"Ajouter le paiement étalé":"Ajouter le crédit";
+    const n=parseInt(f["cr-nb"].value,10), mt=lireMontant(f["cr-mt"].value), d=f["cr-date"].value, cc=F.comptes.find(x=>x.id===f["cr-cpt"].value)||c;
+    f.querySelector("#cr-nb-txt").innerHTML=e&&n>0&&mt>0&&d?`Reste à payer : <b>${montant(r2(n*mt),cc.devise)}</b> · dernière mensualité le ${dateTxt(plusMois(dateDe(d),n-1))}.`:""; };
+  if(!et){ f.querySelectorAll("[name=cr-genre]").forEach(x=>x.onchange=maj); ["cr-nb","cr-mt","cr-date","cr-cpt"].forEach(id=>f[id].addEventListener("input",maj)); f["cr-date"].addEventListener("change",maj); maj(); }
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
-    const vTxt=f["cr-reste"].value.trim(), v=lireMontant(vTxt), au=f["cr-au"].value||auj, t=f["cr-total"].value.trim()?lireMontant(f["cr-total"].value):0;
-    let lib, mt, date, cid;
-    if(!et){ lib=f["cr-lib"].value.trim().replace(/\s+/g," "); mt=lireMontant(f["cr-mt"].value); date=f["cr-date"].value; cid=f["cr-cpt"].value;
-      if(!lib) return pb("Donnez un nom au crédit (ex : Cetelem, Cofidis).");
+    const genreNv=g(), vTxt=f["cr-reste"].value.trim(), v=lireMontant(vTxt), au=f["cr-au"].value||auj, t=f["cr-total"].value.trim()?lireMontant(f["cr-total"].value):0;
+    let lib, mt, date, cid, n=0;
+    if(!et){ lib=f["cr-lib"].value.trim().replace(/\s+/g," "); mt=lireMontant(f["cr-mt"].value); date=f["cr-date"].value; cid=f["cr-cpt"].value; n=parseInt(f["cr-nb"].value,10);
+      if(!lib) return pb(genreNv==="etale"?"Donnez un nom (ex : Etalis canapé).":"Donnez un nom au crédit (ex : Cetelem, Cofidis).");
       if(isNaN(mt)||mt<=0) return pb("Indiquez la mensualité (exemple : 128,83).");
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return pb("Choisissez la date du prochain prélèvement."); }
-    if(!(et&&!vTxt)&&(isNaN(v)||v<0||(nouveau&&v<=0))) return pb("Indiquez le reste à payer (exemple : 3 000,00).");
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return pb("Choisissez la date du prochain prélèvement.");
+      if(genreNv==="etale"&&!(n>0&&n<=600)) return pb("Indiquez le nombre de mensualités restantes (exemple : 3)."); }
+    if(genreNv==="credit"&&(isNaN(v)||v<0||(nouveau&&v<=0)||!vTxt)) return pb("Indiquez le reste à payer (exemple : 3 000,00).");
+    if(et&&vTxt&&(isNaN(v)||v<0)) return pb("Le reste à payer n'est pas valide.");
     if(au>auj) return pb("La date du reste à payer ne peut pas être dans le futur.");
-    if(isNaN(t)||t<0||(t>0&&vTxt&&t<v)) return pb("Le montant emprunté doit être plus grand que le reste à payer (ou laissez-le vide).");
-    const x=r||{id:uid(),cree:new Date().toISOString(),type:"depense",versId:"",categorie:"credits",freq:"mois"};
-    if(!et) Object.assign(x,{libelle:lib,montant:r2(mt),compteId:cid,...(nouveau||date!==iso(occurrences(r,plusMois(aujourdhui(),13))[0]||dateDe(r.prochaine))?{prochaine:date}:{})});
-    if(vTxt) x.credit={reste:r2(v),au,...(t>0?{total:r2(t)}:{})}; else delete x.credit;
+    const resteRef=genreNv==="etale"&&!et?r2(n*mt):vTxt?v:0;
+    if(isNaN(t)||t<0||(t>0&&resteRef&&t<resteRef-0.005)) return pb(`${genreNv==="etale"?"Le prix total":"Le montant emprunté"} doit être plus grand que le reste à payer (ou laissez-le vide).`);
+    const x=r||{id:uid(),cree:new Date().toISOString(),type:"depense",versId:"",freq:"mois"};
+    if(!et){ const dateChangee=nouveau||date!==iso(proch||dateDe(r.prochaine));
+      Object.assign(x,{libelle:lib,montant:r2(mt),compteId:cid,categorie:genreNv==="etale"?"etalement":"credits",...(dateChangee?{prochaine:date}:{})});
+      if(genreNv==="etale"){ x.fin=iso(plusMois(dateDe(date),n-1)); if(t>0) x.credit={total:r2(t)}; else delete x.credit; }
+      else { delete x.fin; x.credit={reste:r2(v),au,...(t>0?{total:r2(t)}:{})}; } }
+    else { if(vTxt) x.credit={reste:r2(v),au,...(t>0?{total:r2(t)}:{})}; else if(t>0) x.credit={total:r2(t)}; else delete x.credit; }
     if(nouveau) F.reguliers.push(x); enregistrer(); appliquerReguliers();
     const cc=F.comptes.find(y=>y.id===x.compteId)||c, rs=resteCredit(x);
-    toast(`${nouveau?"Crédit ajouté":"Enregistré"}${rs!==null?` · reste à payer : ${montant(rs,cc.devise)}`:""}`); ecranCredits(); };
-  if(!nouveau&&!et) document.getElementById("b-crsuppr").onclick=()=>{ if(!confirm(`Supprimer le crédit « ${r.libelle} » ?\n\nSa mensualité ne sera plus prélevée dans l'appli. Ce qui a déjà été prélevé reste dans l'historique.`)) return;
-    F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Crédit supprimé"); ecranCredits(); };
+    toast(`${nouveau?"Ajouté":"Enregistré"}${rs!==null?` · reste à payer : ${montant(rs,cc.devise)}`:""}`); ecranCredits(); };
+  if(!nouveau&&!et) document.getElementById("b-crsuppr").onclick=()=>{ if(!confirm(`Supprimer « ${r.libelle} » ?\n\nSa mensualité ne sera plus prélevée dans l'appli. Ce qui a déjà été prélevé reste dans l'historique.`)) return;
+    F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Supprimé"); ecranCredits(); };
 }
 // Passer en avance : un prélèvement ou un versement des prochains jours est déjà arrivé sur le compte
 const AVANCE_JOURS=5;
