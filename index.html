@@ -121,6 +121,12 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .cal-j i b,.cal-leg b{display:inline-block;width:7px;height:7px;border-radius:50%}
 .pt-in{background:var(--accent)}.pt-out{background:var(--bad)}.pt-vir{background:#5b8def}.pt-dec{background:color-mix(in srgb,var(--bad) 40%,transparent);outline:1px solid var(--bad)}
 .cal-leg{display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:center;font-size:12px;color:var(--muted);margin-top:10px}.cal-leg b{margin-right:5px}
+.graph-mois{display:flex;gap:6px;align-items:stretch;height:170px}
+.gm-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;padding:0;cursor:pointer;color:var(--text);font:inherit;min-width:0}
+.gm-val{font-size:11px;font-weight:700;white-space:nowrap}.gm-mois{font-size:12px;color:var(--muted)}
+.gm-zone{flex:1;width:100%;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--line)}
+.gm-barre{width:70%;max-width:34px;border-radius:4px 4px 0 0;background:color-mix(in srgb,var(--accent) 45%,transparent)}
+.gm-col.sel .gm-barre{background:var(--accent)}.gm-col.sel .gm-mois{color:var(--text);font-weight:700}
 .graph-ligne{display:grid;grid-template-columns:minmax(90px,auto) 1fr auto;gap:4px 10px;align-items:center;padding:6px 0;font-size:14px}
 .graph-barre{height:12px;border-radius:0 4px 4px 0;background:var(--accent);min-width:3px}
 .graph-fond{background:var(--surface2);border-radius:0 4px 4px 0}
@@ -953,14 +959,17 @@ function ecranDepenses(){
   app.innerHTML=`<h1 style="margin-bottom:14px">Dépenses</h1>
     <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate>${champsDep(null,auj)}
       <button class="btn pri full">Ajouter la dépense</button></form>
+    <div class="card" id="c-graph">${carteGraphe(periodeQ())}</div>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">🧾 Détail</h2><div class="grow"></div>
-        <button class="btn petit ${grapheOuvert()?"pri":""}" id="q-graph" aria-pressed="${grapheOuvert()}" aria-label="Graphique des dépenses par catégorie">📊</button>
         <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${optionsQ(periodeQ())}</select></div>
       <div id="q-choix">${choixMoisQ(periodeQ())}</div><div id="d-liste">${contenuDetail(periodeQ())}</div></div>`;
   lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`); ecranDepenses(); });
   const lier=()=>app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
-  const choisir=v=>{ try{ localStorage.setItem("bc_periode_quot",v); }catch(_){} document.getElementById("q-choix").innerHTML=choixMoisQ(v); document.getElementById("d-liste").innerHTML=contenuDetail(v); lier(); lierMois(); };
-  document.getElementById("q-graph").onclick=e=>{ const o=!grapheOuvert(); try{ localStorage.setItem("bc_dep_graph",o?"1":""); }catch(_){} const b=e.currentTarget; b.classList.toggle("pri",o); b.setAttribute("aria-pressed",o); document.getElementById("d-liste").innerHTML=contenuDetail(periodeQ()); lier(); };
+  const choisir=v=>{ try{ localStorage.setItem("bc_periode_quot",v); }catch(_){} document.getElementById("q-choix").innerHTML=choixMoisQ(v); document.getElementById("d-liste").innerHTML=contenuDetail(v); const qp=document.getElementById("q-per"); if(qp) qp.value=v.startsWith("m:")?"autre":v; lier(); lierMois(); majGraphe(); };
+  const majGraphe=()=>{ const g=document.getElementById("c-graph"); g.innerHTML=carteGraphe(periodeQ());
+    g.querySelectorAll("[name=g-vue]").forEach(x=>x.onchange=()=>{ try{ localStorage.setItem("bc_dep_graph_vue",x.value); }catch(_){} majGraphe(); });
+    g.querySelectorAll("[data-gm]").forEach(b=>b.onclick=()=>{ choisir(b.dataset.gm); document.getElementById("d-liste").scrollIntoView({behavior:"smooth",block:"start"}); }); };
+  majGraphe();
   const lierMois=()=>{ const qm=document.getElementById("q-m"), qa=document.getElementById("q-a"); if(!qm) return; qm.onchange=qa.onchange=()=>choisir(cleMoisQ(+qa.value,+qm.value)); };
   document.getElementById("q-per").onchange=e=>{ let v=e.target.value; if(v==="autre"){ const d=aujourdhui(); d.setDate(1); d.setMonth(d.getMonth()-1); v=d.getFullYear()<ANNEE_MIN_Q?cleMoisQ(ANNEE_MIN_Q,0):cleMoisQ(d.getFullYear(),d.getMonth()); } choisir(v); };
   lierMois();
@@ -972,12 +981,25 @@ function grapheDetail(p){
   const b=bornesQ(p), l=F.operations.filter(o=>o.type==="depense"&&new Date(o.date)>=b.debut&&new Date(o.date)<b.fin);
   const parCat=Object.entries(CATS_JOUR).map(([k,[i,t]])=>({i,t,v:r2(l.filter(o=>(CATS_JOUR[o.categorie]?o.categorie:"autres")===k).reduce((s,o)=>s+depEUR(o),0))})).filter(x=>x.v>0).sort((a,c)=>c.v-a.v);
   const tot=r2(parCat.reduce((s,x)=>s+x.v,0)), max=parCat[0]?.v||1;
-  if(!parCat.length) return `<div class="graph" style="margin:0 0 12px"><p class="hint" style="margin:0">Pas de dépense à montrer sur cette période.</p></div>`;
-  return `<div class="graph" role="table" aria-label="Dépenses par catégorie" style="margin:0 0 14px;padding-bottom:10px;border-bottom:1px solid var(--line)">
+  if(!parCat.length) return `<div class="graph"><p class="hint" style="margin:0">Pas de dépense à montrer sur cette période.</p></div>`;
+  return `<div class="graph" role="table" aria-label="Dépenses par catégorie" style="margin:0">
     ${parCat.map(x=>`<div class="graph-ligne" role="row"><span role="cell">${x.i} ${x.t}</span><span class="graph-fond" aria-hidden="true"><span class="graph-barre" style="display:block;width:${Math.max(2,x.v/max*100)}%"></span></span><span role="cell" style="text-align:right"><b class="num">${montant(x.v)}</b> <span class="s">${Math.round(x.v/tot*100)} %</span></span></div>`).join("")}
   </div>`; }
-const grapheOuvert=()=>{ try{ return localStorage.getItem("bc_dep_graph")==="1"; }catch(e){ return false; } };
-const contenuDetail=p=>(grapheOuvert()?grapheDetail(p):"")+listeDetail(p);
+const contenuDetail=p=>listeDetail(p);
+// Carte « Mes dépenses » : graphique par catégorie (période du Détail) ou par mois (6 derniers mois, pas avant 2026)
+function vueGraphe(){ try{ return localStorage.getItem("bc_dep_graph_vue")==="mois"?"mois":"cat"; }catch(e){ return "cat"; } }
+function grapheMois(p){
+  const auj=aujourdhui(), mois=[]; for(let k=5;k>=0;k--){ const d=new Date(auj.getFullYear(),auj.getMonth()-k,1); if(d.getFullYear()>=ANNEE_MIN_Q) mois.push(d); }
+  const val=mois.map(d=>{ const f=new Date(d.getFullYear(),d.getMonth()+1,1); return r2(F.operations.filter(o=>o.type==="depense"&&new Date(o.date)>=d&&new Date(o.date)<f).reduce((s,o)=>s+depEUR(o),0)); });
+  const max=Math.max(...val,1), cle=d=>d.getMonth()===auj.getMonth()&&d.getFullYear()===auj.getFullYear()?"mois":cleMoisQ(d.getFullYear(),d.getMonth());
+  const moy=val.length?r2(val.reduce((a,b)=>a+b,0)/val.length):0;
+  return `<div class="graph-mois" role="table" aria-label="Dépenses par mois">${mois.map((d,k)=>`<button class="gm-col ${cle(d)===p?"sel":""}" data-gm="${cle(d)}" role="row" aria-label="${MOIS_FR[d.getMonth()]} ${d.getFullYear()} : ${montant(val[k])}">
+      <span class="gm-val num" role="cell">${val[k]?Math.round(val[k]).toLocaleString("fr-FR").replace(/\s/g," ")+" €":"–"}</span><span class="gm-zone"><span class="gm-barre" style="height:${val[k]?Math.max(3,val[k]/max*100):0}%"></span></span><span class="gm-mois" role="cell">${["Janv","Févr","Mars","Avr","Mai","Juin","Juil","Août","Sept","Oct","Nov","Déc"][d.getMonth()]}${d.getMonth()===0?" "+String(d.getFullYear()).slice(2):""}</span></button>`).join("")}</div>
+    <p class="hint" style="margin:8px 0 0">Moyenne : <b class="num" style="color:var(--text)">${montant(moy)}</b> par mois. Touchez un mois pour voir son détail.</p>`; }
+function carteGraphe(p){ const v=vueGraphe(), b=bornesQ(p);
+  return `<h2 style="margin:0 0 10px">📊 Mes dépenses</h2>
+    <div class="sens" role="radiogroup" aria-label="Graphique"><label><input type="radio" name="g-vue" value="cat" ${v==="cat"?"checked":""}><span>Par catégorie</span></label><label><input type="radio" name="g-vue" value="mois" ${v==="mois"?"checked":""}><span>Par mois</span></label></div>
+    ${v==="cat"?`<p class="hint" style="margin:0 0 6px">${b.txt.charAt(0).toUpperCase()+b.txt.slice(1)} · changez la période dans le Détail ci-dessous</p>${grapheDetail(p)}`:grapheMois(p)}`; }
 function listeDetail(p){
   const auj=iso(aujourdhui()), b=bornesQ(p), l=F.operations.filter(o=>estJour(o)&&new Date(o.date)>=b.debut&&new Date(o.date)<b.fin).sort((a,c)=>new Date(c.date)-new Date(a.date));
   const som=t=>r2(l.filter(o=>o.type===t).reduce((s,o)=>s+depEUR(o),0)), dep=som("depense"), ent=som("rentree");
