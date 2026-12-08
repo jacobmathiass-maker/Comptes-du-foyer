@@ -129,6 +129,8 @@ select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6p
 .sens input:checked+span{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
 .sens input[value=rentree]:checked+span{color:var(--accent)}
 .sens input:focus-visible+span{outline:3px solid var(--accent)}
+.etal{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:-4px 0 12px}
+.etal .chk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}.etal .chk input{width:20px;height:20px;accent-color:var(--accent)}
 .mois-nav{display:flex;align-items:center;justify-content:space-between}
 .repart{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--muted)}.repart b{color:var(--text)}
 .cat-tete{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
@@ -317,17 +319,18 @@ function ecranBientot(onglet,ic,titre,texte){
 }
 /* ---------- Comptes ---------- */
 /* ---------- Budget : charges fixes, revenus fixes, reste à vivre ---------- */
-const CATS_DEP={logement:["🏠","Logement"],energie:["⚡","Énergie & eau"],assurances:["🛡️","Assurances & santé"],credits:["💳","Crédits"],telecom:["📱","Téléphone & internet"],abonnements:["🎵","Abonnements"],transport:["🚗","Transport"],banque:["🏦","Frais bancaires"],impots:["🧾","Impôts"],autres:["📦","Autres charges"]};
+const actifR=r=>!r.fin||dateDe(r.fin)>=aujourdhui(); // un paiement étalé terminé ne compte plus
+const CATS_DEP={logement:["🏠","Logement"],energie:["⚡","Énergie & eau"],assurances:["🛡️","Assurances & santé"],credits:["💳","Crédits"],telecom:["📱","Téléphone & internet"],abonnements:["🎵","Abonnements"],transport:["🚗","Transport"],banque:["🏦","Frais bancaires"],etalement:["📆","Paiements étalés"],impots:["🧾","Impôts"],autres:["📦","Autres charges"]};
 const CATS_REV={salaire:["💼","Salaire"],pension:["🎖️","Pension"],allocations:["👶","Allocations"],chomage:["🤝","Chômage"],autre:["➕","Autre revenu"]};
 const TAUX_EUR={EUR:1,CHF:1.087}; // 1 CHF ≈ 1,087 € (taux Revolut de novembre 2026)
 const PAR_MOIS={semaine:52/12,mois:1,trimestre:1/3,an:1/12};
 const catDe=r=>r.type==="revenu"?(CATS_REV[r.categorie]?r.categorie:"autre"):(CATS_DEP[r.categorie]?r.categorie:"autres");
 function mensuelEUR(r){ const c=F.comptes.find(x=>x.id===r.compteId); return r.montant*(PAR_MOIS[r.freq]||1)*(TAUX_EUR[c?.devise]||1); }
 function prochaineDuJour(j){ const a=aujourdhui(); for(let k=0;k<2;k++){ const d=new Date(a.getFullYear(),a.getMonth()+k,1); d.setDate(Math.min(j,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); if(d>a) return iso(d); } }
-function quand(r){ if(r.freq==="mois") return `le ${dateDe(r.prochaine).getDate()} du mois`; const p=occurrences(r,plusMois(aujourdhui(),13))[0]; return FREQS[r.freq].toLowerCase()+(p?` · prochain le ${dateTxt(p)}`:""); }
+function quand(r){ if(r.etale&&r.fin){ const n=occurrences(r,dateDe(r.fin)).length; return `le ${dateDe(r.prochaine).getDate()} du mois · encore ${n} fois, jusqu'au ${dateTxt(dateDe(r.fin))}`; } if(r.freq==="mois") return `le ${dateDe(r.prochaine).getDate()} du mois`; const p=occurrences(r,plusMois(aujourdhui(),13))[0]; return FREQS[r.freq].toLowerCase()+(p?` · prochain le ${dateTxt(p)}`:""); }
 function ecranBudget(){
   barreQui(); onglets("budget"); window.scrollTo(0,0);
-  const rs=F.reguliers, dep=rs.filter(r=>r.type==="depense"), rev=rs.filter(r=>r.type==="revenu"), vir=rs.filter(r=>r.type==="virement");
+  const rs=F.reguliers.filter(actifR), dep=rs.filter(r=>r.type==="depense"), rev=rs.filter(r=>r.type==="revenu"), vir=rs.filter(r=>r.type==="virement");
   const tot=l=>r2(l.reduce((s,r)=>s+mensuelEUR(r),0)), tDep=tot(dep), tRev=tot(rev), reste=r2(tRev-tDep);
   const chf=rs.some(r=>F.comptes.find(c=>c.id===r.compteId)?.devise==="CHF");
   const ligne=(r,ic)=>{ const c=F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"}, entre=r.type==="revenu";
@@ -400,10 +403,18 @@ function compteParDefautDep(){ let id=""; try{ id=localStorage.getItem("bc_derni
 const depEUR=o=>Math.abs(o.montant)*(TAUX_EUR[F.comptes.find(c=>c.id===o.compteId)?.devise]||1);
 const moisDe=d=>iso(new Date(d)).slice(0,7);
 const estJour=o=>o.type==="depense"||o.type==="rentree";
-function resteMensuel(){ const t=l=>l.reduce((s,r)=>s+mensuelEUR(r),0); return r2(t(F.reguliers.filter(r=>r.type==="revenu"))-t(F.reguliers.filter(r=>r.type==="depense"))); }
+function resteMensuel(){ const t=l=>l.reduce((s,r)=>s+mensuelEUR(r),0); return r2(t(F.reguliers.filter(r=>r.type==="revenu"))-t(F.reguliers.filter(actifR).filter(r=>r.type==="depense"))); }
 function ajouterDepense(c,{montant:m,libelle,categorie,date,type="depense"}){
-  const v=type==="rentree"?m:-m; c.solde=r2(c.solde+v); F.operations.push({id:uid(),compteId:c.id,date,type,categorie,libelle,montant:v,apres:c.solde});
-  try{ localStorage.setItem("bc_dernier_compte",c.id); }catch(e){} }
+  const v=type==="rentree"?m:-m, o={id:uid(),compteId:c.id,date,type,categorie,libelle,montant:v}; c.solde=r2(c.solde+v); o.apres=c.solde; F.operations.push(o);
+  try{ localStorage.setItem("bc_dernier_compte",c.id); }catch(e){} return o; }
+// Paiement en plusieurs fois : 1re échéance tout de suite, les suivantes chaque mois (mouvement régulier avec une date de fin)
+const SEUIL_ETAL=200, FOIS=[2,3,4,5,6,10,12];
+function echeances(mt,n){ const par=Math.floor(mt/n*100)/100; return {par,premiere:r2(mt-par*(n-1))}; }
+function etaler(c,{montant:mt,libelle,categorie,date,fois:n}){
+  const {par,premiere}=echeances(mt,n), d=dateDe(iso(new Date(date)));
+  const r={id:uid(),type:"depense",compteId:c.id,libelle,categorie:"etalement",montant:par,freq:"mois",prochaine:iso(plusMois(d,1)),fin:iso(plusMois(d,n-1)),versId:"",cree:new Date().toISOString(),etale:{total:mt,fois:n,cat:categorie}};
+  const o=ajouterDepense(c,{montant:premiere,libelle:`${libelle} (1/${n})`,categorie,date}); o.etaleId=r.id; r.etale.depId=o.id; F.reguliers.push(r); return {par,premiere,r};
+}
 function retirerDepense(o){ const c=F.comptes.find(x=>x.id===o.compteId); if(c) c.solde=r2(c.solde-o.montant); F.operations=F.operations.filter(x=>x!==o); }
 // Formulaire commun (nouvelle ligne ou modification)
 function champsDep(o,auj){
@@ -411,6 +422,8 @@ function champsDep(o,auj){
   return `<div class="sens" role="radiogroup" aria-label="Sens"><label><input type="radio" name="d-sens" value="depense" ${sens==="depense"?"checked":""}><span>➖ Dépense</span></label><label><input type="radio" name="d-sens" value="rentree" ${sens==="rentree"?"checked":""}><span>➕ Entrée d'argent</span></label></div>
       <div id="err" class="err" role="alert" hidden></div>
       <div class="fld"><label for="d-mt">Montant</label><input id="d-mt" inputmode="decimal" placeholder="0,00" class="gros-champ ${sens}" value="${o?String(Math.abs(o.montant)).replace(".",","):""}"></div>
+      ${o?(o.etaleId&&F.reguliers.some(r=>r.id===o.etaleId)?`<p class="hint" style="margin-top:-6px">📆 1re échéance d'un paiement étalé : les suivantes sont dans <b>Budget › Paiements étalés</b>.</p>`:""):`<div id="z-etal" class="etal" hidden><label class="chk"><input type="checkbox" id="d-etal"> 📆 Payer en plusieurs fois</label>
+        <div id="z-fois" hidden><div class="fld" style="margin:8px 0 4px"><label for="d-fois">Nombre de fois</label><select id="d-fois">${FOIS.map(n=>`<option value="${n}" ${n===3?"selected":""}>${n} fois</option>`).join("")}</select></div><p class="hint" id="d-etal-txt" style="margin:0"></p></div></div>`}
       <div class="chips" role="radiogroup" aria-label="Catégorie" id="d-chips">${chipsDep(CATS,k0)}</div>
       <div class="fld"><label for="d-lib">Détail${o?"":" (facultatif)"}</label><input id="d-lib" maxlength="40" value="${o?h(o.libelle):""}" placeholder="${sens==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…"}"></div>
       <div class="row2"><div class="fld" style="flex:1.4"><label for="d-cpt" id="l-cpt">${sens==="rentree"?"Arrive sur":"Payé avec"}</label><select id="d-cpt">${F.comptes.map(c=>`<option value="${c.id}" ${c.id===(o?o.compteId:compteParDefautDep().id)?"selected":""}>${h(c.nom)}</option>`).join("")}</select></div>
@@ -422,16 +435,25 @@ function lierFormDep(f,o,auj,apres){
   const maj=()=>{ const s=f.querySelector("[name=d-sens]:checked").value, CATS=s==="rentree"?CATS_ENTREE:CATS_JOUR;
     f.querySelector("#d-chips").innerHTML=chipsDep(CATS,Object.keys(CATS)[0]); f["d-mt"].className="gros-champ "+s;
     f.querySelector("#l-cpt").textContent=s==="rentree"?"Arrive sur":"Payé avec"; f["d-lib"].placeholder=s==="rentree"?"Ex : jeu à gratter, Vinted…":"Ex : Intermarché, plein Total…";
-    if(!o) btn.textContent=s==="rentree"?"Ajouter l'entrée d'argent":"Ajouter la dépense"; };
+    if(!o) btn.textContent=s==="rentree"?"Ajouter l'entrée d'argent":"Ajouter la dépense"; majEtal(); };
+  const majEtal=()=>{ const z=f.querySelector("#z-etal"); if(!z) return; const s=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value);
+    z.hidden=!(s==="depense"&&mt>SEUIL_ETAL); const on=!z.hidden&&f["d-etal"].checked; f.querySelector("#z-fois").hidden=!on;
+    if(on){ const n=+f["d-fois"].value, {par,premiere}=echeances(mt,n), d=dateDe(f["d-date"].value||iso(aujourdhui())), c=F.comptes.find(x=>x.id===f["d-cpt"].value);
+      f.querySelector("#d-etal-txt").innerHTML=`${n} × <b>${montant(par,c.devise)}</b>${premiere!==par?` (1re : ${montant(premiere,c.devise)})`:""} : la 1re maintenant, puis le ${d.getDate()} de chaque mois jusqu'au ${dateTxt(plusMois(d,n-1))}.`;
+      btn.textContent=`Payer en ${n} fois`; } else if(!o&&s==="depense") btn.textContent="Ajouter la dépense"; };
   f.querySelectorAll("[name=d-sens]").forEach(x=>x.onchange=maj);
+  if(f.querySelector("#z-etal")){ f["d-mt"].addEventListener("input",majEtal); f["d-etal"].onchange=majEtal; f["d-fois"].onchange=majEtal; f["d-date"].addEventListener("change",majEtal); f["d-cpt"].addEventListener("change",majEtal); }
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
     const type=f.querySelector("[name=d-sens]:checked").value, mt=lireMontant(f["d-mt"].value), cat=f.querySelector("[name=d-cat]:checked").value, c=F.comptes.find(x=>x.id===f["d-cpt"].value), d=f["d-date"].value;
     const pb=isNaN(mt)||mt<=0?"Indiquez le montant (exemple : 23,50).":!/^\d{4}-\d{2}-\d{2}$/.test(d)||d>auj?"Choisissez une date (pas dans le futur).":"";
     if(pb){ err.textContent=pb; err.hidden=false; return; }
     const CATS=type==="rentree"?CATS_ENTREE:CATS_JOUR, garde=o&&iso(new Date(o.date))===d;
     const quand=garde?o.date:d===auj?new Date().toISOString():new Date(dateDe(d).getTime()+12*36e5).toISOString();
+    const lib=f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1];
+    if(!o&&type==="depense"&&mt>SEUIL_ETAL&&f["d-etal"]?.checked){ const n=+f["d-fois"].value; etaler(c,{montant:r2(mt),libelle:lib,categorie:cat,date:quand,fois:n}); enregistrer(); apres(type,mt,c,d,n); return; }
     if(o) retirerDepense(o);
-    ajouterDepense(c,{type,montant:r2(mt),libelle:f["d-lib"].value.trim().replace(/\s+/g," ")||CATS[cat][1],categorie:cat,date:quand});
+    const nv=ajouterDepense(c,{type,montant:r2(mt),libelle:lib,categorie:cat,date:quand});
+    if(o?.etaleId){ nv.etaleId=o.etaleId; const r=F.reguliers.find(x=>x.id===o.etaleId); if(r) r.etale.depId=nv.id; }
     enregistrer(); apres(type,mt,c,d); };
 }
 function ecranDepenses(){
@@ -458,7 +480,7 @@ function ecranDepenses(){
       ${duMois.map(o=>{ const c=F.comptes.find(x=>x.id===o.compteId)||{nom:"?",devise:"EUR"}, j=jourTxt(o.date), e=j!==dj?`<div class="jour">${h(j)}</div>`:""; dj=j; const ent=o.type==="rentree";
         return `${e}<button class="ligne compte" data-o="${o.id}"><span class="ic" aria-hidden="true">${catJour(o)[0]}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${ent?"Entrée · ":""}${h(c.nom)}</div></div><b class="num" style="color:${ent?"var(--accent)":"inherit"}">${ent?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></button>`; }).join("")
         ||'<p class="hint" style="margin:0">Rien ce mois-ci.</p>'}</div>`;
-  lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d)=>{ toast(`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); });
+  lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n)=>{ toast(n?`Payé en ${n} fois · 1re échéance déduite`:`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); });
   const decale=n=>{ const d=new Date(an,mo-1+n,1); moisDep=iso(d).slice(0,7); ecranDepenses(); };
   document.getElementById("m-av").onclick=()=>decale(-1); document.getElementById("m-ap").onclick=()=>decale(1);
   app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
@@ -472,8 +494,9 @@ function formDepense(o){
       <button type="button" class="btn ghost danger full" id="b-suppr" style="margin-top:10px">Supprimer</button></form>`;
   document.getElementById("retour").onclick=ecranDepenses;
   lierFormDep(document.getElementById("f-dep"),o,auj,()=>{ toast("Modifié"); ecranDepenses(); });
-  document.getElementById("b-suppr").onclick=()=>{ if(!confirm(`Supprimer « ${o.libelle} » (${montant(Math.abs(o.montant))}) ? Le compte sera remis comme avant.`)) return;
-    retirerDepense(o); enregistrer(); toast("Supprimé"); ecranDepenses(); };
+  document.getElementById("b-suppr").onclick=()=>{ const r=o.etaleId&&F.reguliers.find(x=>x.id===o.etaleId);
+    if(!confirm(`Supprimer « ${o.libelle} » (${montant(Math.abs(o.montant))}) ? Le compte sera remis comme avant.${r?"\n\nLes échéances à venir de ce paiement étalé seront aussi supprimées.":""}`)) return;
+    retirerDepense(o); if(r) F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Supprimé"); ecranDepenses(); };
 }
 function importerFichier(d){ if(d?.budgetCocon==="charges") apercuCharges(d); else apercuImport(d); }
 // Import de charges et revenus fixes : aperçu, choix du compte, rien n'est enregistré sans validation
@@ -551,7 +574,7 @@ function occurrences(r,limite){
   const res=[], debut=dateDe(r.prochaine), auj=aujourdhui();
   for(let k=0;k<2000;k++){
     let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
-    if(d>limite) break; if(d>auj&&!(r.applique&&d<=dateDe(r.applique))) res.push(d); } // une échéance déjà passée en avance n'est plus à venir
+    if(d>limite||(r.fin&&d>dateDe(r.fin))) break; if(d>auj&&!(r.applique&&d<=dateDe(r.applique))) res.push(d); } // une échéance déjà passée en avance n'est plus à venir
   return res;
 }
 // Noter une ligne dans l'historique d'un compte
@@ -566,11 +589,12 @@ function appliquerReguliers(){
     const debut=dateDe(r.prochaine);
     for(let k=0;k<2000;k++){
       let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
-      if(d>auj) break; if(depuis&&d<=depuis) continue; if(d<cree) { r.applique=iso(d); continue; }
+      if(d>auj||(r.fin&&d>dateDe(r.fin))) break; if(depuis&&d<=depuis) continue; if(d<cree) { r.applique=iso(d); continue; }
       const quand=new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,0,1).toISOString(); // en début de journée
-      if(r.type==="revenu"){ src.solde=r2(src.solde+r.montant); noter(src,{date:quand,type:"auto",libelle:r.libelle,montant:r.montant}); }
-      else { src.solde=r2(src.solde-r.montant); noter(src,{date:quand,type:"auto",libelle:r.libelle+(dest?` → ${dest.nom}`:""),montant:-r.montant});
-        if(dest){ dest.solde=r2(dest.solde+r.montant); noter(dest,{date:quand,type:"auto",libelle:r.libelle+` ← ${src.nom}`,montant:r.montant}); } }
+      const lib=r.libelle+(r.etale?` (${k+2}/${r.etale.fois})`:""); // paiement étalé : numéro de l'échéance
+      if(r.type==="revenu"){ src.solde=r2(src.solde+r.montant); noter(src,{date:quand,type:"auto",libelle:lib,montant:r.montant}); }
+      else { src.solde=r2(src.solde-r.montant); noter(src,{date:quand,type:"auto",libelle:lib+(dest?` → ${dest.nom}`:""),montant:-r.montant});
+        if(dest){ dest.solde=r2(dest.solde+r.montant); noter(dest,{date:quand,type:"auto",libelle:lib+` ← ${src.nom}`,montant:r.montant}); } }
       r.applique=iso(d); n++; }
   }
   if(n) enregistrer();
@@ -738,7 +762,7 @@ function ecranCompte(c){
 }
 // Mouvements réguliers d'un compte (ceux qui partent du compte et les virements qui y arrivent)
 function blocReguliers(c){
-  const rs=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id);
+  const rs=F.reguliers.filter(actifR).filter(r=>r.compteId===c.id||r.versId===c.id);
   const ligne=r=>{ const entre=r.type==="revenu"||(r.type==="virement"&&r.versId===c.id), autre=r.type==="virement"?F.comptes.find(x=>x.id===(r.versId===c.id?r.compteId:r.versId)):null;
     const proch=occurrences(r,plusMois(aujourdhui(),13))[0];
     return `<button class="ligne compte" data-r="${r.id}"><span class="ic" aria-hidden="true">${r.type==="virement"?"🔁":entre?"⬇️":"⬆️"}</span><div class="mid"><b>${h(r.libelle)}</b>
