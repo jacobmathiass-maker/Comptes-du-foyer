@@ -365,11 +365,21 @@ function mensuelEUR(r){ const c=F.comptes.find(x=>x.id===r.compteId); return r.m
 function prochaineDuJour(j){ const a=aujourdhui(); for(let k=0;k<2;k++){ const d=new Date(a.getFullYear(),a.getMonth()+k,1); d.setDate(Math.min(j,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); if(d>a) return iso(d); } }
 function quand(r){ if(r.etale&&r.fin){ const n=occurrences(r,dateDe(r.fin)).length; return `le ${dateDe(r.prochaine).getDate()} du mois · encore ${n} fois, jusqu'au ${dateTxt(dateDe(r.fin))}`; } if(r.freq==="mois") return `le ${dateDe(r.prochaine).getDate()} du mois`; const p=occurrences(r,plusMois(aujourdhui(),13))[0]; return FREQS[r.freq].toLowerCase()+(p?` · prochain le ${dateTxt(p)}`:""); }
 /* ---------- Dépenses : périodes du détail (aujourd'hui, 7 jours, mois dernier, 3 mois) ---------- */
-const PERIODES_Q=[["jour","Aujourd'hui"],["7j","7 derniers jours"],["mois","Ce mois-ci"],["moisp","Le mois dernier"],["3m","Les 3 derniers mois"]];
-function periodeQ(){ try{ const v=localStorage.getItem("bc_periode_quot"); return PERIODES_Q.some(x=>x[0]===v)?v:"7j"; }catch(e){ return "7j"; } }
+const PERIODES_Q=[["jour","Aujourd'hui"],["7j","7 derniers jours"],["mois","Ce mois-ci"]];
+// Les mois passés, avec l'année (« Novembre 2026 »…), au moins 24 mois en arrière ou jusqu'à la plus ancienne dépense
+function moisPassesQ(){ const auj=aujourdhui(), dates=F.operations.filter(estJour).map(o=>new Date(o.date)), plusVieux=dates.length?new Date(Math.min(...dates)):auj;
+  const res=[]; for(let k=1;k<=240;k++){ const d=new Date(auj.getFullYear(),auj.getMonth()-k,1); if(k>24&&d<new Date(plusVieux.getFullYear(),plusVieux.getMonth(),1)) break;
+    const t=d.toLocaleDateString("fr-FR",{month:"long",year:"numeric"}); res.push([`m:${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`,t.charAt(0).toUpperCase()+t.slice(1)]); }
+  return res; }
+function optionsQ(sel){ return PERIODES_Q.map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${t}</option>`).join("")
+  +`<optgroup label="Mois précédents">${moisPassesQ().map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${t}</option>`).join("")}</optgroup>`; }
+function periodeQ(){ try{ let v=localStorage.getItem("bc_periode_quot");
+    if(v==="moisp"){ const d=aujourdhui(); d.setDate(1); d.setMonth(d.getMonth()-1); v=`m:${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; }
+    return PERIODES_Q.some(x=>x[0]===v)||/^m:\d{4}-\d{2}$/.test(v||"")?v:"7j"; }catch(e){ return "7j"; } }
 function bornesQ(p){ const auj=aujourdhui(), fin=new Date(auj); fin.setDate(fin.getDate()+1); // fin exclue (demain 0 h)
   if(p==="7j"){ const d=new Date(auj); d.setDate(d.getDate()-6); return {debut:d,fin,txt:`du ${dateTxt(d)} à aujourd'hui`,div:7,unite:"jour"}; }
   if(p==="mois"){ const d=new Date(auj.getFullYear(),auj.getMonth(),1); return {debut:d,fin,txt:`du ${dateTxt(d)} à aujourd'hui`,div:0}; }
+  if(/^m:\d{4}-\d{2}$/.test(p)){ const [a,m]=p.slice(2).split("-").map(Number), d=new Date(a,m-1,1), f=new Date(a,m,1); return {debut:d,fin:f,txt:d.toLocaleDateString("fr-FR",{month:"long",year:"numeric"}),div:0}; }
   if(p==="moisp"){ const d=new Date(auj.getFullYear(),auj.getMonth()-1,1), f=new Date(auj.getFullYear(),auj.getMonth(),1); return {debut:d,fin:f,txt:d.toLocaleDateString("fr-FR",{month:"long",year:"numeric"}),div:0}; }
   if(p==="3m"){ const d=plusMois(auj,-3); d.setDate(d.getDate()+1); return {debut:d,fin,txt:`du ${dateTxt(d)} à aujourd'hui`,div:3,unite:"mois"}; }
   return {debut:auj,fin,txt:auj.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}),div:0}; }
@@ -860,7 +870,7 @@ function ecranDepenses(){
     <form class="card" id="f-dep" data-rapide="1" autocomplete="off" novalidate>${champsDep(null,auj)}
       <button class="btn pri full">Ajouter la dépense</button></form>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">🧾 Détail</h2><div class="grow"></div>
-        <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${PERIODES_Q.map(([k,t])=>`<option value="${k}" ${k===periodeQ()?"selected":""}>${t}</option>`).join("")}</select></div>
+        <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${optionsQ(periodeQ())}</select></div>
       <div id="d-liste">${listeDetail(periodeQ())}</div></div>`;
   lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`); ecranDepenses(); });
   const lier=()=>app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
