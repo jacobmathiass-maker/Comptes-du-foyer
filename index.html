@@ -36,8 +36,8 @@ h2{margin:0 0 12px;font-size:18px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--shadow);margin-bottom:14px}
 .fld{display:flex;flex-direction:column;gap:5px;margin-bottom:12px}
 .fld label{font-weight:600;font-size:14px}
-.fld input{font:inherit;color:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);width:100%}
-.fld input:focus{outline:2px solid var(--accent);border-color:transparent}
+.fld input,.fld textarea{font:inherit;color:inherit;padding:11px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);width:100%}
+.fld input:focus,.fld textarea:focus{outline:2px solid var(--accent);border-color:transparent}
 .hint{color:var(--muted);font-size:13px}
 .err{color:var(--bad);background:var(--bad-soft);border-radius:10px;padding:8px 12px;margin:0 0 12px;font-size:14px}
 button{font:inherit;color:inherit;cursor:pointer}
@@ -145,7 +145,7 @@ function lire(){ let f=null; try{ f=JSON.parse(localStorage.getItem(CLE)||"null"
   if(f&&!Array.isArray(f.operations)){ f.operations=[]; (f.comptes||[]).forEach(c=>{ if(c.soldeDate) f.operations.push({id:uid(),compteId:c.id,date:c.soldeDate,type:"solde",libelle:"Solde de départ",montant:c.solde,apres:c.solde}); }); }
   return f; }
 function compteParDefaut(){ return {id:uid(),nom:"Compte courant",type:"courant",banque:"",devise:"EUR",solde:0,soldeDate:"",proprio:"commun",cree:new Date().toISOString()}; }
-function enregistrer(){ try{ localStorage.setItem(CLE,JSON.stringify(F)); }catch(e){ toast("Impossible d'enregistrer sur ce téléphone"); } }
+function enregistrer(){ try{ localStorage.setItem(CLE,JSON.stringify(F)); }catch(e){ toast("Impossible d'enregistrer sur ce téléphone"); } marquerSale(); }
 function session(){ try{ return localStorage.getItem(CLE_SESSION)||""; }catch(e){ return ""; } }
 function setSession(id){ try{ id?localStorage.setItem(CLE_SESSION,id):localStorage.removeItem(CLE_SESSION); }catch(e){} }
 function membre(id){ return F?.membres.find(m=>m.id===id); }
@@ -193,7 +193,9 @@ function ecranBienvenue(){
         <span class="hint">Il protège l'accès à vos comptes sur ce téléphone. Retenez-le bien.</span></div>
       <div class="fld"><label for="f-code2">Confirmez le code</label><input id="f-code2" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="new-password" required></div>
       <button class="btn pri full">Créer mon foyer</button>
-    </form>`;
+    </form>
+    <p style="text-align:center"><button class="btn ghost" id="b-dejà">📲 J'utilise déjà Budget Cocon sur un autre appareil</button></p>`;
+  document.getElementById("b-dejà").onclick=ecranSync;
   const f=document.getElementById("f-foyer"), err=document.getElementById("err");
   f.onsubmit=async e=>{ e.preventDefault(); err.hidden=true;
     const nom=f["f-nom"].value.trim().replace(/\s+/g," "), prenom=f["f-prenom"].value.trim().replace(/\s+/g," "), code=f["f-code"].value, code2=f["f-code2"].value;
@@ -253,9 +255,9 @@ function barreQui(){
   q.innerHTML=`<button class="btn ghost" id="b-moi" aria-haspopup="true" aria-expanded="false" style="display:flex;align-items:center;gap:8px;color:inherit">${avatar(m,"sm")}<span>${h(m.prenom)}</span></button>`;
   document.getElementById("b-moi").onclick=e=>{ e.stopPropagation(); const ouvert=document.querySelector(".menu"); if(ouvert){ ouvert.remove(); return; }
     const d=document.createElement("div"); d.className="menu"; d.setAttribute("role","menu");
-    d.innerHTML=`<button role="menuitem" data-a="membres">🏠 Mon foyer et ses membres</button><button role="menuitem" data-a="code">🔑 Changer mon code</button><button role="menuitem" data-a="changer">🔄 Changer de membre</button><button role="menuitem" data-a="sortir">🚪 Se déconnecter</button>`;
+    d.innerHTML=`<button role="menuitem" data-a="membres">🏠 Mon foyer et ses membres</button><button role="menuitem" data-a="sync">☁️ Synchroniser mes appareils</button><button role="menuitem" data-a="code">🔑 Changer mon code</button><button role="menuitem" data-a="changer">🔄 Changer de membre</button><button role="menuitem" data-a="sortir">🚪 Se déconnecter</button>`;
     document.body.appendChild(d); e.currentTarget.setAttribute("aria-expanded","true");
-    d.onclick=ev=>{ const a=ev.target.closest("[data-a]")?.dataset.a; d.remove(); if(a==="membres") ecranMembres(); else if(a==="code") changerCode(moi()); else if(a==="changer"||a==="sortir"){ setSession(""); toast(a==="sortir"?"Vous êtes déconnecté":"Choisissez un membre"); rendu(); } }; };
+    d.onclick=ev=>{ const a=ev.target.closest("[data-a]")?.dataset.a; d.remove(); if(a==="membres") ecranMembres(); else if(a==="sync") ecranSync(); else if(a==="code") changerCode(moi()); else if(a==="changer"||a==="sortir"){ setSession(""); toast(a==="sortir"?"Vous êtes déconnecté":"Choisissez un membre"); rendu(); } }; };
 }
 document.addEventListener("click",()=>document.querySelector(".menu")?.remove());
 
@@ -612,7 +614,141 @@ function changerCode(x,pourAutre=false){
     Object.assign(x,await nouveauCode(n)); enregistrer(); setEssais(x.id,{n:0,jusqua:0}); toast(pourAutre?`Nouveau code enregistré pour ${x.prenom}`:"Votre code a été changé"); pourAutre?ecranMembres():ecranAccueil(); };
 }
 
-rendu();
+/* ---------- Synchronisation entre appareils (Supabase, données chiffrées) ----------
+   Le serveur ne voit qu'un bloc chiffré (AES-GCM) : la clé de chiffrement reste dans les appareils
+   et dans le lien de synchro. Chaque écriture précise la version qu'elle remplace : si l'autre
+   appareil a écrit entre-temps, elle est refusée et on reprend d'abord la version en ligne. */
+const CLE_SYNC="bc_sync";
+function sync(){ try{ return JSON.parse(localStorage.getItem(CLE_SYNC)||"null"); }catch(e){ return null; } }
+function setSync(s){ try{ s?localStorage.setItem(CLE_SYNC,JSON.stringify(s)):localStorage.removeItem(CLE_SYNC); }catch(e){} }
+const b64url=t=>btoa(unescape(encodeURIComponent(t))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+const deb64url=t=>decodeURIComponent(escape(atob(t.replace(/-/g,"+").replace(/_/g,"/"))));
+const deb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+function lienSync(s){ return location.origin+location.pathname+"#lien="+b64url(JSON.stringify({u:s.url,k:s.cle,i:s.id,s:s.secret})); }
+function lireLien(t){ const m=String(t||"").match(/lien=([A-Za-z0-9_-]+)/); if(!m) return null;
+  try{ const x=JSON.parse(deb64url(m[1])); if(/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(x.u)&&x.k&&/^[0-9a-f]{32}$/.test(x.i)&&deb64(x.s).length===32) return {url:x.u,cle:x.k,id:x.i,secret:x.s}; }catch(e){}
+  return null; }
+async function cleAES(s){ return crypto.subtle.importKey("raw",deb64(s.secret),"AES-GCM",false,["encrypt","decrypt"]); }
+async function chiffrer(s,obj){ const iv=crypto.getRandomValues(new Uint8Array(12));
+  const ct=await crypto.subtle.encrypt({name:"AES-GCM",iv},await cleAES(s),new TextEncoder().encode(JSON.stringify(obj)));
+  const t=new Uint8Array(12+ct.byteLength); t.set(iv); t.set(new Uint8Array(ct),12); return b64(t); }
+async function dechiffrer(s,txt){ const t=deb64(txt);
+  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:t.slice(0,12)},await cleAES(s),t.slice(12)))); }
+async function rpc(s,fn,corps){
+  const ent={"Content-Type":"application/json",apikey:s.cle}; if(s.cle.startsWith("eyJ")) ent.Authorization="Bearer "+s.cle;
+  const ctl=new AbortController(), t=setTimeout(()=>ctl.abort(),10000);
+  try{ const r=await fetch(`${s.url}/rest/v1/rpc/${fn}`,{method:"POST",headers:ent,body:JSON.stringify(corps),signal:ctl.signal,cache:"no-store"});
+    if(!r.ok){ const e=new Error("http "+r.status); e.status=r.status; e.texte=await r.text().catch(()=>""); throw e; } return r.json(); }
+  finally{ clearTimeout(t); } }
+async function enLigne(s){ const r=await rpc(s,"lire_foyer",{p_id:s.id}); return Array.isArray(r)&&r[0]?{data:r[0].data,maj:+r[0].maj}:null; }
+async function envoyer(s,base){ const n=await rpc(s,"ecrire_foyer",{p_id:s.id,p_data:await chiffrer(s,F),p_base:base}); return +n; }
+const enEdition=()=>!!app.querySelector("form");
+let fileSync=Promise.resolve(), minuterieSync=0;
+function synchroniser(){ return fileSync=fileSync.then(etapeSync,etapeSync); }
+async function etapeSync(){
+  let s=sync(); if(!s) return;
+  try{
+    for(let essai=0;essai<3;essai++){
+      const r=await enLigne(s);
+      if(r&&r.maj!==s.base){ // l'autre appareil a enregistré quelque chose
+        if(enEdition()) return; // on ne remplace pas les données sous un formulaire ouvert : ce sera fait juste après
+        const perdu=s.sale, data=await dechiffrer(s,r.data);
+        try{ localStorage.setItem(CLE,JSON.stringify(data)); }catch(e){}
+        s={...sync(),base:r.maj,sale:false,vu:Date.now()}; setSync(s);
+        toast(perdu?"Votre autre appareil avait aussi modifié le foyer : sa version a été gardée.":"Mis à jour depuis votre autre appareil");
+        rendu(); return; }
+      if(!s.sale&&r){ setSync({...s,vu:Date.now()}); return; }
+      const n=await envoyer(s,r?r.maj:null);
+      if(n>0){ s={...sync(),base:n,sale:false,vu:Date.now()}; setSync(s); return; }
+      // refusé : quelqu'un a écrit entre les deux, on recommence en lisant d'abord
+    }
+  }catch(e){ console.warn("Synchro impossible pour le moment",e); }
+}
+function marquerSale(){ const s=sync(); if(!s) return; if(!s.sale) setSync({...s,sale:true}); clearTimeout(minuterieSync); minuterieSync=setTimeout(synchroniser,800); }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="visible") synchroniser(); });
+window.addEventListener("online",()=>synchroniser());
+setInterval(()=>{ if(document.visibilityState==="visible") synchroniser(); },30000);
+// Le formulaire vient de se fermer : on rattrape une mise à jour mise de côté
+new MutationObserver(()=>{ if(sync()&&!enEdition()&&app.dataset.avaitForm==="1"){ app.dataset.avaitForm=""; synchroniser(); } else if(enEdition()) app.dataset.avaitForm="1"; }).observe(app,{childList:true});
+
+function heureSync(s){ if(!s?.vu) return "pas encore"; const d=new Date(s.vu); return (iso(d)===iso(new Date())?"aujourd'hui":d.toLocaleDateString("fr-FR"))+" à "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"}); }
+function ecranSync(){
+  const s=sync(), connecte=!!moi();
+  if(connecte){ barreQui(); onglets(null); } else { document.getElementById("qui").innerHTML=""; cacherOnglets(); }
+  window.scrollTo(0,0);
+  const retour=()=>connecte?ecranAccueil():rendu();
+  if(s){
+    app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Accueil</button></p>
+      <div class="card"><h2>☁️ Synchronisation active</h2>
+        <p class="note">Ce foyer est partagé entre vos appareils. Les données sont <b>chiffrées</b> avant d'être envoyées : le serveur ne peut pas les lire.</p>
+        <p style="margin:10px 0 0">Dernière synchro : <b>${heureSync(s)}</b>${s.sale?' · <span style="color:var(--warn)">modifications en attente d\'envoi</span>':""}</p>
+        <button class="btn full" id="b-maint" style="margin-top:12px">🔄 Synchroniser maintenant</button></div>
+      <div class="card"><h2>📲 Ajouter un appareil</h2>
+        <p class="note">Envoyez-vous ce lien (par mail ou message à vous-même), puis sur l'autre appareil : ouvrez Budget Cocon, menu de votre profil › <b>Synchroniser mes appareils</b>, et collez le lien.</p>
+        <p class="err" style="display:block">⚠️ Ce lien ouvre l'accès à vos comptes. Ne l'envoyez qu'à vous-même ou à un membre du foyer.</p>
+        <div class="fld"><textarea id="t-lien" rows="3" readonly style="width:100%;font-size:12px;word-break:break-all">${h(lienSync(s))}</textarea></div>
+        <div style="display:flex;gap:8px"><button class="btn pri" id="b-copier" style="flex:1">📋 Copier</button>${navigator.share?`<button class="btn" id="b-partager" style="flex:1">📤 Partager</button>`:""}</div></div>
+      <p style="text-align:center"><button class="btn ghost" id="b-stop" style="color:var(--bad)">Arrêter la synchro sur cet appareil</button></p>`;
+    document.getElementById("retour").onclick=retour;
+    document.getElementById("b-maint").onclick=async e=>{ e.target.disabled=true; e.target.textContent="Synchronisation…"; await synchroniser(); if(document.getElementById("b-maint")){ const t=sync(); t&&t.vu&&Date.now()-t.vu<15000?(toast("Synchronisé"),ecranSync()):(toast("Pas de connexion au serveur pour le moment"),ecranSync()); } };
+    document.getElementById("b-copier").onclick=async()=>{ try{ await navigator.clipboard.writeText(lienSync(s)); toast("Lien copié"); }catch(e){ const t=document.getElementById("t-lien"); t.select(); toast("Sélectionné : copiez-le"); } };
+    const bp=document.getElementById("b-partager"); if(bp) bp.onclick=()=>navigator.share({title:"Lien de synchro Budget Cocon",text:lienSync(s)}).catch(()=>{});
+    document.getElementById("b-stop").onclick=()=>{ if(confirm("Cet appareil ne sera plus relié aux autres. Ses données restent dessus, rien n'est effacé. Continuer ?")){ setSync(null); toast("Synchro arrêtée sur cet appareil"); retour(); } };
+    return;
+  }
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${connecte?"Accueil":"Retour"}</button></p>
+    <div class="card"><h2>📲 J'ai un lien de synchro</h2>
+      <p class="note">Collez le lien créé sur votre autre appareil (menu du profil › Synchroniser mes appareils).</p>
+      <div id="err1" class="err" role="alert" hidden></div>
+      <div class="fld"><label for="i-lien">Lien de synchro</label><textarea id="i-lien" rows="3" style="width:100%;font-size:13px" placeholder="https://…#lien=…"></textarea></div>
+      <button class="btn pri full" id="b-lien">Relier cet appareil</button></div>
+    ${connecte?`<div class="card"><h2>☁️ Première activation</h2>
+      <p class="note">À faire sur <b>un seul</b> appareil. Indiquez les deux informations de votre projet Supabase (Project Settings › API).</p>
+      <div id="err2" class="err" role="alert" hidden></div>
+      <div class="fld"><label for="i-url">Adresse du projet (Project URL)</label><input id="i-url" inputmode="url" autocomplete="off" placeholder="https://xxxx.supabase.co"></div>
+      <div class="fld"><label for="i-cle">Clé publique (anon / publishable key)</label><input id="i-cle" autocomplete="off" spellcheck="false"></div>
+      <button class="btn full" id="b-activer">Activer avec les données de cet appareil</button></div>`:""}`;
+  document.getElementById("retour").onclick=retour;
+  document.getElementById("b-lien").onclick=()=>{ const x=lireLien(document.getElementById("i-lien").value), e=document.getElementById("err1");
+    if(!x){ e.textContent="Ce lien n'est pas un lien de synchro Budget Cocon complet. Copiez-le en entier."; e.hidden=false; return; } rejoindre(x); };
+  const ba=document.getElementById("b-activer");
+  if(ba) ba.onclick=async()=>{ const e=document.getElementById("err2"); e.hidden=true;
+    const url=document.getElementById("i-url").value.trim().replace(/\/+$/,"").replace(/\/rest\/v1$/,""), cle=document.getElementById("i-cle").value.trim();
+    if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(url)){ e.textContent="L'adresse doit ressembler à https://xxxx.supabase.co"; e.hidden=false; return; }
+    if(cle.length<20||/^sb_secret_/.test(cle)||/service_role/.test(cle)){ e.textContent=/^sb_secret_/.test(cle)?"C'est la clé secrète : prenez la clé publique (anon ou publishable).":"Collez la clé publique en entier."; e.hidden=false; return; }
+    const hex=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    const s={url,cle,id:hex,secret:b64(crypto.getRandomValues(new Uint8Array(32))),base:null,sale:false};
+    ba.disabled=true; ba.textContent="Connexion…";
+    try{ await enLigne(s); const n=await envoyer(s,null); if(!(n>0)) throw new Error("refus");
+      setSync({...s,base:n,vu:Date.now()}); toast("Synchro activée"); ecranSync(); }
+    catch(x){ ba.disabled=false; ba.textContent="Activer avec les données de cet appareil";
+      e.textContent=x.status===404?"Le serveur répond, mais le script SQL de Budget Cocon n'a pas été lancé dans ce projet (SQL Editor).":x.status===401||x.status===403?"La clé n'est pas acceptée. Vérifiez qu'il s'agit de la clé publique de ce projet.":"Impossible de joindre le serveur. Vérifiez l'adresse et votre connexion.";
+      e.hidden=false; } };
+}
+async function rejoindre(x){
+  let r; try{ r=await enLigne(x); }catch(e){ alert("Impossible de joindre le serveur de synchro. Vérifiez votre connexion et réessayez."); return; }
+  let distant=null; if(r){ try{ distant=await dechiffrer(x,r.data); }catch(e){ alert("Ce lien ne correspond pas aux données en ligne (lien incomplet ou ancien)."); return; } }
+  const local=lire(), aLocal=!!local?.membres?.length;
+  const prendre=()=>{ try{ localStorage.setItem(CLE,JSON.stringify(distant)); }catch(e){} setSync({...x,base:r.maj,sale:false,vu:Date.now()}); toast("Appareil relié : connectez-vous avec votre code"); rendu(); };
+  const garder=async()=>{ F=local; try{ const n=await envoyer(x,r?r.maj:null); if(!(n>0)) throw 0; setSync({...x,base:n,sale:false,vu:Date.now()}); toast("Appareil relié : vos données sont en ligne"); rendu(); }catch(e){ alert("L'envoi a échoué. Réessayez."); } };
+  if(!distant) return aLocal?garder():alert("Il n'y a encore rien en ligne et rien sur cet appareil.");
+  if(!aLocal) return prendre();
+  const nb=f=>`${f.comptes?.length||0} compte${(f.comptes?.length||0)>1?"s":""}, ${f.membres.length} membre${f.membres.length>1?"s":""}`;
+  document.getElementById("qui").innerHTML=""; cacherOnglets(); window.scrollTo(0,0);
+  app.innerHTML=`<div class="card"><h2>📲 Quelles données garder ?</h2>
+    <p class="note">Cet appareil a déjà un foyer. Les deux appareils vont partager <b>un seul</b> foyer : choisissez lequel garder. L'autre sera remplacé.</p>
+    <button class="btn pri full" id="b-prendre" style="margin-top:12px;text-align:left">☁️ Celui de l'autre appareil<br><span class="s" style="font-weight:400">« ${h(distant.nom)} » · ${nb(distant)}</span></button>
+    <button class="btn full" id="b-garder" style="margin-top:10px;text-align:left">📱 Celui de cet appareil<br><span class="s" style="font-weight:400">« ${h(local.nom)} » · ${nb(local)}</span></button>
+    <p style="text-align:center;margin-top:12px"><button class="btn ghost" id="b-annuler">Annuler</button></p></div>`;
+  document.getElementById("b-prendre").onclick=prendre;
+  document.getElementById("b-garder").onclick=e=>{ e.target.closest("button").disabled=true; garder(); };
+  document.getElementById("b-annuler").onclick=rendu;
+}
+
+// Lien de synchro ouvert directement (…#lien=…) : on relie cet appareil
+function lienOuvert(){ const x=lireLien(location.hash); if(!x) return false; history.replaceState(null,"",location.pathname+location.search); rejoindre(x); return true; }
+window.addEventListener("hashchange",lienOuvert);
+if(!lienOuvert()){ rendu(); synchroniser(); }
 // Fonctionnement hors connexion
 if("serviceWorker" in navigator && location.protocol!=="file:") navigator.serviceWorker.register("sw.js").catch(console.error);
 </script>
