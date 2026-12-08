@@ -428,7 +428,6 @@ function compteParDefautDep(){ let id=""; try{ id=localStorage.getItem("bc_derni
 const depEUR=o=>Math.abs(o.montant)*(TAUX_EUR[F.comptes.find(c=>c.id===o.compteId)?.devise]||1);
 const moisDe=d=>iso(new Date(d)).slice(0,7);
 const estJour=o=>o.type==="depense"||o.type==="rentree";
-function resteMensuel(){ const t=l=>l.reduce((s,r)=>s+mensuelEUR(r),0); return r2(t(F.reguliers.filter(r=>r.type==="revenu"))-t(F.reguliers.filter(actifR).filter(r=>r.type==="depense"))); }
 function ajouterDepense(c,{montant:m,libelle,categorie,date,type="depense"}){
   const v=type==="rentree"?m:-m, o={id:uid(),compteId:c.id,date,type,categorie,libelle,montant:v}; c.solde=r2(c.solde+v); o.apres=c.solde; F.operations.push(o);
   try{ localStorage.setItem("bc_dernier_compte",c.id); }catch(e){} return o; }
@@ -520,7 +519,8 @@ function ecranDepenses(){
   const lignes=F.operations.filter(estJour), duMois=lignes.filter(o=>moisDe(o.date)===mc).sort((a,b)=>new Date(b.date)-new Date(a.date));
   const somme=(l,t)=>r2(l.filter(o=>o.type===t).reduce((s,o)=>s+depEUR(o),0));
   const duJour=lignes.filter(o=>iso(new Date(o.date))===auj), depJour=somme(duJour,"depense"), depMois=somme(duMois,"depense"), entMois=somme(duMois,"rentree");
-  const reste=resteMensuel(), aBudget=F.reguliers.some(r=>r.type==="revenu"), dispo=r2(reste-depMois+entMois);
+  // Argent réellement disponible : soldes actuels des comptes courants et des espèces (l'épargne est à part)
+  const dispos=F.comptes.filter(c=>c.type!=="epargne"&&c.type!=="autre"&&c.soldeDate), dispo=r2(dispos.reduce((s,c)=>s+c.solde*(TAUX_EUR[c.devise]||1),0));
   const [an,mo]=mc.split("-").map(Number), nomMois=new Date(an,mo-1,1).toLocaleDateString("fr-FR",{month:"long",year:"numeric"});
   const jourTxt=d=>{ const j=iso(new Date(d)); if(j===auj) return "Aujourd'hui"; const hier=new Date(aujourdhui()); hier.setDate(hier.getDate()-1); if(j===iso(hier)) return "Hier"; return new Date(d).toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}); };
   let dj="";
@@ -530,14 +530,16 @@ function ecranDepenses(){
     <div class="card"><div class="mois-nav"><button class="btn ghost petit" id="m-av" aria-label="Mois précédent">‹</button><h2 style="margin:0;text-transform:capitalize">${nomMois}</h2><button class="btn ghost petit" id="m-ap" aria-label="Mois suivant" ${estCeMois?"disabled":""}>›</button></div>
       <div class="bilan" style="margin-top:10px">${estCeMois?`<div><span class="s">Dépensé aujourd'hui</span><b class="num">${montant(depJour)}</b></div>`:""}<div><span class="s">Dépensé ${estCeMois?"ce mois-ci":"dans le mois"}</span><b class="num">${montant(depMois)}</b></div>
         ${entMois?`<div><span class="s">Rentré</span><b class="num" style="color:var(--accent)">+${montant(entMois)}</b></div>`:""}</div>
-      ${aBudget?`<div class="reste niv-${niveau(dispo)}" style="margin-top:12px"><span>${estCeMois?"Il reste à dépenser":"Reste à la fin du mois"}</span><b class="num">${montant(dispo)}</b></div>
-        <p class="hint" style="margin:8px 0 0">Reste à vivre du budget (${montant(reste)}) moins les dépenses du mois${entMois?", plus les entrées d'argent":""}.</p>`:`<p class="hint" style="margin:10px 0 0">Ajoutez vos revenus et charges fixes dans Budget pour voir ce qu'il vous reste à dépenser.</p>`}
+      ${estCeMois?(dispos.length?`<div class="reste niv-${niveau(dispo)}" style="margin-top:12px"><span>Il vous reste</span><b class="num">${montant(dispo)}</b></div>
+        <div class="repart">${dispos.map(c=>`<span>${TYPES[c.type]?.[0]||""} ${h(c.nom)} <b class="num">${montant(c.solde,c.devise)}</b></span>`).join("")}</div>
+        <p class="hint" style="margin:8px 0 0">L'argent qu'il y a vraiment sur vos comptes en ce moment (sans l'épargne)${dispos.some(c=>c.devise!=="EUR")?", CHF convertis à environ 1,09 €":""}. Chaque dépense notée ici est retirée tout de suite.</p>`
+        :`<p class="hint" style="margin:10px 0 0">Indiquez le solde de vos comptes depuis l'accueil pour voir ce qu'il vous reste vraiment.</p>`):""}
       ${depMois?`<div class="repart">${Object.entries(CATS_JOUR).map(([k,[i,t]])=>{ const v=r2(duMois.filter(o=>o.type==="depense"&&(CATS_JOUR[o.categorie]?o.categorie:"autres")===k).reduce((s,o)=>s+depEUR(o),0)); return v?`<span>${i} ${t} <b class="num">${montant(v)}</b></span>`:""; }).join("")}</div>`:""}</div>
     <div class="card"><h2>🧾 Détail</h2>
       ${duMois.map(o=>{ const c=F.comptes.find(x=>x.id===o.compteId)||{nom:"?",devise:"EUR"}, j=jourTxt(o.date), e=j!==dj?`<div class="jour">${h(j)}</div>`:""; dj=j; const ent=o.type==="rentree";
         return `${e}<button class="ligne compte" data-o="${o.id}"><span class="ic" aria-hidden="true">${catJour(o)[0]}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${ent?"Entrée · ":""}${h(c.nom)}</div></div><b class="num" style="color:${ent?"var(--accent)":"inherit"}">${ent?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></button>`; }).join("")
         ||'<p class="hint" style="margin:0">Rien ce mois-ci.</p>'}</div>`;
-  lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); });
+  lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`); moisDep=d.slice(0,7); ecranDepenses(); });
   const decale=n=>{ const d=new Date(an,mo-1+n,1); moisDep=iso(d).slice(0,7); ecranDepenses(); };
   document.getElementById("m-av").onclick=()=>decale(-1); document.getElementById("m-ap").onclick=()=>decale(1);
   app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
