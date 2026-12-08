@@ -141,7 +141,7 @@ details.cat .nb{display:inline-block;min-width:20px;padding:0 6px;margin-left:4p
 .cat-d{display:flex;align-items:center;gap:10px}.chev{font-size:20px;color:var(--muted);transition:transform .15s}
 details.cat[open]>summary .chev{transform:rotate(90deg)}
 .ligne-credit{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;padding:12px 14px;margin-bottom:8px}div.ligne-credit{cursor:default}
-.lc-l1{display:flex;align-items:center;gap:10px}.lc-nom{flex:1;min-width:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lc-reste{font-size:17px}
+.lc-l1{display:flex;align-items:center;gap:10px}.lc-nom{flex:1;min-width:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lc-mens{white-space:nowrap}.lc-mens b{font-size:18px}
 .lc-l2{display:flex;justify-content:space-between;margin:2px 24px 0 0}.ligne-credit .prog{margin:8px 0 2px;height:6px}
 .detail-cr{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;margin:4px 0 14px;padding:12px;border-radius:12px;background:var(--bg);border:1px solid var(--line)}.detail-cr .s{color:var(--muted);font-size:12px;display:block}.detail-cr b{font-size:15px}
 .ligne-credit .s{font-size:13px;color:var(--muted)}.ligne-credit .chiffres .s{font-size:12px}.ligne-credit .credit-tete b{font-size:16px}
@@ -408,7 +408,8 @@ function trierCredits(l){ const o=F.ordreCredits||[], k=x=>{ const i=o.indexOf(x
 // Chiffres d'un crédit : prochain prélèvement, mensualités restantes, fin, % remboursé
 function infosCredit(r,reste=resteCredit(r)){ const proch=occurrences(r,plusMois(aujourdhui(),13))[0], dep=departCredit(r);
   const n=reste===null?null:r.fin?occurrences(r,dateDe(r.fin)).length:Math.ceil(reste/r.montant-1e-9), fin=n&&proch?plusMois(proch,(n-1)*({mois:1,trimestre:3,an:12}[r.freq]||1)):null;
-  const pct=dep&&reste!==null?Math.max(0,Math.min(100,Math.round((1-reste/dep)*100))):null; return {proch,dep,n,fin,pct}; }
+  const base=dep||(r.credit?.reste>0?r.credit.reste:null), depuis=!dep&&base?r.credit.au:null;
+  const pct=base&&reste!==null?Math.max(0,Math.min(100,Math.round((1-reste/base)*100))):null; return {proch,dep,n,fin,pct,base,depuis}; }
 function ecranCredits(garder){
   barreQui(); onglets("credits"); if(garder!==true) window.scrollTo(0,0);
   const auj=aujourdhui(), cr=F.reguliers.filter(r=>estCredit(r)&&(actifR(r)||(r.credit?.reste!=null&&resteCredit(r)>0))).map(r=>({r,c:F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"},reste:resteCredit(r)}));
@@ -417,13 +418,13 @@ function ecranCredits(garder){
   const eur=x=>x.reste*(TAUX_EUR[x.c.devise]||1), totR=l=>r2(l.filter(x=>x.reste!==null).reduce((s,x)=>s+eur(x),0)), totM=l=>r2(l.reduce((s,x)=>s+mensuelEUR(x.r),0));
   const total=totR(enCours), mens=totM(enCours), inconnus=enCours.filter(x=>x.reste===null).length;
   // Carte compacte : nom, mensualité, reste à payer et % remboursé (le détail s'ouvre en touchant la carte)
-  const carte=(liste)=>({r,c,reste})=>{ const {pct}=infosCredit(r,reste), fini=reste!==null&&reste<=0.004;
+  const carte=(liste)=>({r,c,reste})=>{ const {pct,depuis}=infosCredit(r,reste), fini=reste!==null&&reste<=0.004;
     const k=liste?liste.findIndex(x=>x.r===r):-1, rg=rangeCredits&&k>=0, tag=rg?"div":"button";
     return `<${tag} class="card ligne-credit" ${rg?"":`data-cr="${r.id}"`}>
-      <div class="lc-l1"><b class="lc-nom">${fini?"✅ ":""}${h(r.libelle)}</b><b class="num lc-reste" style="color:${reste===null?"var(--muted)":"var(--bad)"}">${reste===null?"reste à indiquer":montant(reste,c.devise)}</b>
+      <div class="lc-l1"><b class="lc-nom">${fini?"✅ ":""}${h(r.libelle)}</b><span class="lc-mens"><b class="num">${montant(r.montant,c.devise)}</b><span class="s"> /mois</span></span>
         ${rg?`<div class="fleches"><button class="btn" data-mc="${r.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(r.libelle)}">▲</button><button class="btn" data-mc="${r.id}" data-d="1" ${k===liste.length-1?"disabled":""} aria-label="Descendre ${h(r.libelle)}">▼</button></div>`:`<span class="chev" aria-hidden="true">›</span>`}</div>
-      <div class="lc-l2"><span class="s"><b class="num">${montant(r.montant,c.devise)}</b> /mois</span><span class="s">reste à payer</span></div>
-      ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % remboursé"><i style="width:${pct}%"></i></div><div class="s">${pct} % remboursé</div>`:""}</${tag}>`; };
+      <div class="lc-l2"><span class="s">Reste à payer</span><span class="s num" style="color:${reste===null?"var(--muted)":"var(--bad)"}">${reste===null?"à indiquer":montant(reste,c.devise)}</span></div>
+      <div class="prog" role="img" aria-label="${pct??0} % remboursé"><i style="width:${pct??0}%"></i></div><div class="s">${pct===null?"Indiquez le reste à payer":`${pct} % remboursé${depuis?` depuis le ${dateTxt(dateDe(depuis))}`:""}`}</div></${tag}>`; };
   const section=(titre,l,vide,id)=>`<div class="sec-titre"><div><h2>${titre}</h2>${l.length?`<span class="tot num">${montant(totM(l))} /mois${totR(l)?` · reste ${montant(totR(l))}`:""}</span>`:""}</div><div class="grow"></div>
       ${l.length>1?`<button class="btn petit ${rangeCredits===id?"pri":""}" data-rg="${id}" aria-pressed="${rangeCredits===id}" aria-label="${rangeCredits===id?"Terminer le rangement":"Changer l'ordre"}">${rangeCredits===id?"✓ OK":"↕️"}</button>`:""}</div>
     ${rangeCredits===id?'<p class="hint" style="margin:-4px 2px 10px">Utilisez ▲ ▼ pour ranger, puis touchez « ✓ OK ».</p>':""}
@@ -453,10 +454,10 @@ function formCredit(r){
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Crédits</button></p>
     <form class="card" id="f-cr" autocomplete="off" novalidate><h2>${nouveau?"➕ Ajouter":(genre==="etale"?"📆 ":"💳 ")+h(r.libelle)}</h2>
       ${et?`<p class="note" style="margin-top:-4px">Paiement étalé · ${montant(r.montant,c.devise)} · ${quand(r)} · ${h(c.nom)}</p>`:""}
-      ${nouveau?"":(()=>{ const {proch,dep,n,fin,pct}=infosCredit(r,reste); return `<div class="detail-cr">
+      ${nouveau?"":(()=>{ const {proch,dep,n,fin,pct,base,depuis}=infosCredit(r,reste); return `<div class="detail-cr">
         <div><span class="s">Reste à payer</span><b class="num" style="color:var(--bad)">${reste===null?"—":montant(reste,c.devise)}</b></div>
         <div><span class="s">Mensualité</span><b class="num">${montant(r.montant,c.devise)}</b></div>
-        ${pct!==null?`<div style="grid-column:1/-1"><div class="prog" style="margin:2px 0 4px"><i style="width:${pct}%"></i></div><span class="s">${pct} % remboursé · ${montant(r2(dep-reste),c.devise)} déjà payés sur ${montant(dep,c.devise)}</span></div>`:""}
+        ${pct!==null?`<div style="grid-column:1/-1"><div class="prog" style="margin:2px 0 4px"><i style="width:${pct}%"></i></div><span class="s">${depuis?`${pct} % remboursé depuis le ${dateTxt(dateDe(depuis))} · ${montant(r2(base-reste),c.devise)} payés sur ${montant(base,c.devise)}. Ajoutez le montant de départ pour le vrai pourcentage.`:`${pct} % remboursé · ${montant(r2(dep-reste),c.devise)} déjà payés sur ${montant(dep,c.devise)}`}</span></div>`:""}
         <div><span class="s">Prochain prélèvement</span><b>${proch?dateTxt(proch):"—"}</b></div>
         <div><span class="s">Fin ${r.fin?"prévue":"estimée"}</span><b>${fin?fin.toLocaleDateString("fr-FR",{month:"long",year:"numeric"}):"—"}</b></div>
         <div><span class="s">Mensualités restantes</span><b>${n??"—"}</b></div>
