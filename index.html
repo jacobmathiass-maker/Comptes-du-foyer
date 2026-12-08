@@ -106,6 +106,9 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .solde.niv-bas{background:var(--warn);border-color:var(--warn)} .solde.niv-neg{background:var(--bad);border-color:var(--bad)}
 .legende{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:-2px 0 10px}
 .legende i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.carte-compte-detail{border-left:5px solid var(--line)} .carte-compte-detail.niv-ok{border-left-color:var(--accent)} .carte-compte-detail.niv-bas{border-left-color:var(--warn)} .carte-compte-detail.niv-neg{border-left-color:var(--bad)}
+.carte-compte-detail .gros{font-size:30px;font-weight:800;margin:2px 0}
+.jour{font-size:12px;font-weight:700;color:var(--muted);text-transform:capitalize;margin:12px 0 2px}
 .barre-comptes{display:flex;align-items:center;gap:8px;margin:22px 0 10px}
 .barre-comptes .grow{flex:1}
 select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-width:120px}
@@ -134,6 +137,8 @@ function lire(){ let f=null; try{ f=JSON.parse(localStorage.getItem(CLE)||"null"
   // Chaque foyer a au moins un compte courant par défaut (aussi pour les foyers créés avant cette version)
   if(f&&f.membres?.length&&!Array.isArray(f.comptes)){ f.comptes=[compteParDefaut()]; try{ localStorage.setItem(CLE,JSON.stringify(f)); }catch(e){} }
   if(f&&!Array.isArray(f.reguliers)) f.reguliers=[]; // mouvements réguliers : salaire, loyer, épargne mensuelle…
+  // Historique : chaque changement de solde (solde indiqué, mouvement régulier passé…)
+  if(f&&!Array.isArray(f.operations)){ f.operations=[]; (f.comptes||[]).forEach(c=>{ if(c.soldeDate) f.operations.push({id:uid(),compteId:c.id,date:c.soldeDate,type:"solde",libelle:"Solde de départ",montant:c.solde,apres:c.solde}); }); }
   return f; }
 function compteParDefaut(){ return {id:uid(),nom:"Compte courant",type:"courant",banque:"",devise:"EUR",solde:0,soldeDate:"",proprio:"commun",cree:new Date().toISOString()}; }
 function enregistrer(){ try{ localStorage.setItem(CLE,JSON.stringify(F)); }catch(e){ toast("Impossible d'enregistrer sur ce téléphone"); } }
@@ -165,7 +170,7 @@ function setEssais(id,x){ try{ localStorage.setItem("bc_essais_"+id,JSON.stringi
 
 /* ---------- Écrans ---------- */
 function rendu(){
-  F=lire(); document.getElementById("qui").innerHTML=""; cacherOnglets(); window.scrollTo(0,0);
+  F=lire(); if(F&&F.comptes) appliquerReguliers(); document.getElementById("qui").innerHTML=""; cacherOnglets(); window.scrollTo(0,0);
   if(!F||!F.membres?.length) return ecranBienvenue();
   if(!moi()) return ecranChoix();
   ecranAccueil();
@@ -321,8 +326,29 @@ function occurrences(r,limite){
   const res=[], debut=dateDe(r.prochaine), auj=aujourdhui();
   for(let k=0;k<2000;k++){
     let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
-    if(d>limite) break; if(d>=auj) res.push(d); }
+    if(d>limite) break; if(d>auj) res.push(d); }
   return res;
+}
+// Noter une ligne dans l'historique d'un compte
+function noter(c,o){ F.operations.push({id:uid(),compteId:c.id,date:new Date().toISOString(),apres:c.solde,...o}); }
+// Les mouvements réguliers dont la date est arrivée sont appliqués au solde et notés dans l'historique
+function appliquerReguliers(){
+  const auj=aujourdhui(); let n=0;
+  for(const r of F.reguliers){
+    const src=F.comptes.find(c=>c.id===r.compteId); if(!src) continue;
+    const dest=r.type==="virement"?F.comptes.find(c=>c.id===r.versId):null;
+    const depuis=r.applique?dateDe(r.applique):null, cree=aujourdhui(); if(r.cree){ const x=new Date(r.cree); cree.setTime(new Date(x.getFullYear(),x.getMonth(),x.getDate()).getTime()); }
+    const debut=dateDe(r.prochaine);
+    for(let k=0;k<2000;k++){
+      let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
+      if(d>auj) break; if(depuis&&d<=depuis) continue; if(d<cree) { r.applique=iso(d); continue; }
+      const quand=new Date(d.getFullYear(),d.getMonth(),d.getDate(),0,0,1).toISOString(); // en début de journée
+      if(r.type==="revenu"){ src.solde=r2(src.solde+r.montant); noter(src,{date:quand,type:"auto",libelle:r.libelle,montant:r.montant}); }
+      else { src.solde=r2(src.solde-r.montant); noter(src,{date:quand,type:"auto",libelle:r.libelle+(dest?` → ${dest.nom}`:""),montant:-r.montant});
+        if(dest){ dest.solde=r2(dest.solde+r.montant); noter(dest,{date:quand,type:"auto",libelle:r.libelle+` ← ${src.nom}`,montant:r.montant}); } }
+      r.applique=iso(d); n++; }
+  }
+  if(n) enregistrer();
 }
 // Solde prévu de chaque compte à la date limite, et son point le plus bas en chemin
 function projection(limite=dateHorizon()){
@@ -357,7 +383,7 @@ function blocComptes(){
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
       <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div><span class="hint" aria-hidden="true">›</span></button>`; }).join("")}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
-    <p class="hint" style="text-align:center">Touchez un compte pour changer son solde ou noter ses mouvements réguliers (salaire, loyer, épargne…).</p>
+    <p class="hint" style="text-align:center">Touchez un compte pour voir son historique.</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
 }
 function lierComptes(){
@@ -366,7 +392,7 @@ function lierComptes(){
   const inp=document.getElementById("i-import");
   document.getElementById("b-import").onclick=()=>inp.click();
   inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ apercuImport(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier de comptes Budget Cocon."); } };
-  app.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>formCompte(F.comptes.find(c=>c.id===b.dataset.c)));
+  app.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>ecranCompte(F.comptes.find(c=>c.id===b.dataset.c)));
 }
 // Import de comptes depuis un fichier .json : on montre d'abord ce qui sera ajouté, rien n'est enregistré sans validation
 function apercuImport(d){
@@ -398,7 +424,9 @@ function apercuImport(d){
       const cible=x.existe&&F.comptes.includes(x.existe)?x.existe:null;
       const champs={nom:x.nom,type:x.type,banque:x.banque,devise:x.devise,proprio:x.proprio};
       if(x.solde!=null){ champs.solde=x.solde; champs.soldeDate=x.soldeDate; }
-      if(cible) Object.assign(cible,champs); else F.comptes.push({id:uid(),cree:new Date().toISOString(),solde:0,soldeDate:"",...champs}); n++; });
+      let cpt=cible; const avant=cible?cible.solde:0, avaitSolde=!!cible?.soldeDate;
+      if(cible) Object.assign(cible,champs); else { cpt={id:uid(),cree:new Date().toISOString(),solde:0,soldeDate:"",...champs}; F.comptes.push(cpt); }
+      if(x.solde!=null) noter(cpt,{date:cpt.soldeDate,type:"solde",libelle:avaitSolde?"Solde mis à jour (import)":"Solde de départ",montant:avaitSolde?r2(cpt.solde-avant):cpt.solde}); n++; });
     if(!n){ toast("Aucun compte coché"); return; }
     if(parDefaut&&F.comptes.length>1&&!parDefaut.soldeDate&&F.comptes.includes(parDefaut)&&!items.some(x=>x.existe===parDefaut)) F.comptes=F.comptes.filter(c=>c!==parDefaut);
     enregistrer(); toast(`${n} compte${n>1?"s":""} importé${n>1?"s":""}`); ecranComptes(); };
@@ -408,7 +436,7 @@ function formCompte(c){
   const v=c||{nom:"",type:"courant",banque:"",devise:"EUR",solde:0,proprio:"commun"};
   const opt=(o,sel)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${h(t)}</option>`).join("");
   const banques=[...new Set(F.comptes.map(x=>x.banque).filter(Boolean))];
-  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Accueil</button></p>
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${nouveau?"Accueil":h(c.nom)}</button></p>
     <form class="card" id="f-compte" autocomplete="off" novalidate><h2>${nouveau?"➕ Nouveau compte":"✏️ Modifier le compte"}</h2>
       <div id="err" class="err" role="alert" hidden></div>
       <div class="fld"><label for="c-nom">Nom du compte</label><input id="c-nom" maxlength="40" value="${h(v.nom)}" placeholder="Ex : Compte courant, Livret A, Compte joint…" required></div>
@@ -422,7 +450,7 @@ function formCompte(c){
       <button class="btn pri full">${nouveau?"Ajouter le compte":"Enregistrer"}</button>
       ${nouveau?"":`<button type="button" class="btn ghost danger full" id="b-suppr" style="margin-top:10px">Supprimer ce compte</button>`}</form>
     ${nouveau?"":blocReguliers(c)}`;
-  document.getElementById("retour").onclick=ecranComptes;
+  document.getElementById("retour").onclick=()=>nouveau?ecranComptes():ecranCompte(c);
   if(!nouveau){ document.getElementById("b-reg").onclick=()=>formRegulier(c,null); app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>formRegulier(c,F.reguliers.find(r=>r.id===b.dataset.r))); }
   const f=document.getElementById("f-compte"), err=document.getElementById("err");
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
@@ -432,11 +460,40 @@ function formCompte(c){
     const x=c||{id:uid(),cree:new Date().toISOString(),soldeDate:""};
     const soldeChange=brut!==""&&(!x.soldeDate||r2(solde)!==x.solde);
     Object.assign(x,{nom,type:f["c-type"].value,banque:f["c-banque"].value.trim().replace(/\s+/g," "),proprio:f["c-proprio"].value,devise:f["c-devise"].value});
+    const avant=x.solde||0, avaitSolde=!!x.soldeDate;
     if(soldeChange){ x.solde=r2(solde); x.soldeDate=new Date().toISOString(); } else if(brut===""&&!x.soldeDate) x.solde=0;
-    if(nouveau) F.comptes.push(x); enregistrer(); toast(nouveau?`Compte « ${nom} » ajouté`:"Compte enregistré"); ecranComptes(); };
+    if(soldeChange) noter(x,{type:"solde",libelle:avaitSolde?"Solde corrigé":"Solde de départ",montant:avaitSolde?r2(x.solde-avant):x.solde});
+    if(nouveau) F.comptes.push(x); enregistrer(); toast(nouveau?`Compte « ${nom} » ajouté`:"Compte enregistré"); nouveau?ecranComptes():ecranCompte(x); };
   if(!nouveau) document.getElementById("b-suppr").onclick=()=>{
     if(!confirm(`Supprimer le compte « ${c.nom} » ?\n\nIl disparaîtra de Budget Cocon. Cela ne touche pas votre vrai compte à la banque.`)) return;
-    F.comptes=F.comptes.filter(x=>x!==c); F.reguliers=F.reguliers.filter(r=>r.compteId!==c.id&&r.versId!==c.id); enregistrer(); toast(`Compte « ${c.nom} » supprimé`); ecranComptes(); };
+    F.comptes=F.comptes.filter(x=>x!==c); F.reguliers=F.reguliers.filter(r=>r.compteId!==c.id&&r.versId!==c.id); F.operations=F.operations.filter(o=>o.compteId!==c.id); enregistrer(); toast(`Compte « ${c.nom} » supprimé`); ecranComptes(); };
+}
+// Écran d'un compte : son solde et son historique
+function ecranCompte(c){
+  if(!c||!F.comptes.includes(c)) return ecranAccueil();
+  barreQui(); onglets("accueil"); window.scrollTo(0,0);
+  const m=membre(c.proprio), ops=F.operations.map((o,i)=>[o,i]).filter(([o])=>o.compteId===c.id).sort((a,b)=>new Date(b[0].date)-new Date(a[0].date)||b[1]-a[1]).map(x=>x[0]);
+  const prochains=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).map(r=>({r,d:occurrences(r,plusMois(aujourdhui(),13))[0]})).filter(x=>x.d).sort((a,b)=>a.d-b.d);
+  const jour=d=>new Date(d).toLocaleDateString("fr-FR",{weekday:"short",day:"numeric",month:"long",year:"numeric"});
+  let dernierJour="";
+  app.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px"><button class="btn ghost" id="retour" style="padding-left:0">‹ Accueil</button>
+      <button class="btn petit" id="b-modif">✏️ Modifier</button></div>
+    <div class="card carte-compte-detail ${c.soldeDate?"niv-"+niveau(c.solde):""}">
+      <div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")} · ${m?h(m.prenom):"🏠 Commun"}</div>
+      <h1 style="margin:2px 0 4px">${h(c.nom)}</h1>
+      <div class="gros num ${c.soldeDate?niveau(c.solde):""}">${c.soldeDate?montant(c.solde,c.devise):"—"}</div>
+      <div class="s">${c.soldeDate?`Solde au ${new Date(c.soldeDate).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}${ops[0]&&new Date(ops[0].date)>new Date(c.soldeDate)?` · dernier mouvement le ${new Date(ops[0].date).toLocaleDateString("fr-FR",{day:"numeric",month:"long"})}`:""}`:"Solde à indiquer : touchez « Modifier »."}</div></div>
+    ${prochains.length?`<div class="card"><h2>📅 À venir</h2>${prochains.slice(0,3).map(({r,d})=>{ const entre=r.type==="revenu"||(r.type==="virement"&&r.versId===c.id);
+      return `<div class="ligne"><div class="mid"><b>${h(r.libelle)}</b><div class="s">${dateTxt(d)}</div></div><b class="num" style="color:${entre?"var(--accent)":"var(--bad)"}">${entre?"+":"−"}${montant(r.montant,c.devise)}</b></div>`; }).join("")}</div>`:""}
+    <div class="card"><h2>🕘 Historique</h2>
+      ${ops.length?ops.map(o=>{ const j=jour(o.date), entete=j!==dernierJour?`<div class="jour">${h(j)}</div>`:""; dernierJour=j;
+        const ic=o.type==="solde"?"🏦":o.montant>=0?"⬇️":"⬆️";
+        return `${entete}<div class="ligne"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(o.libelle)}</b><div class="s">${o.type==="auto"?"Mouvement régulier":o.type==="solde"?"Solde indiqué":""} · solde après : ${montant(o.apres,c.devise)}</div></div>
+          <b class="num" style="color:${o.type==="solde"&&o.libelle==="Solde de départ"?"inherit":o.montant>=0?"var(--accent)":"var(--bad)"}">${o.type==="solde"&&o.libelle==="Solde de départ"?"":o.montant>=0?"+":"−"}${montant(Math.abs(o.montant),c.devise)}</b></div>`; }).join("")
+      :`<p class="note" style="margin:0">Rien pour l'instant. Chaque mise à jour du solde et chaque mouvement régulier (salaire, loyer…) s'ajoutera ici à sa date.</p>`}
+    </div>`;
+  document.getElementById("retour").onclick=ecranAccueil;
+  document.getElementById("b-modif").onclick=()=>formCompte(c);
 }
 // Mouvements réguliers d'un compte (ceux qui partent du compte et les virements qui y arrivent)
 function blocReguliers(c){
@@ -478,7 +535,7 @@ function formRegulier(c,r){
     if(pb){ err.textContent=pb; err.hidden=false; return; }
     const x=r||{id:uid(),compteId:src.id,cree:new Date().toISOString()};
     Object.assign(x,{type,libelle:lib,montant:r2(Math.abs(mt)),freq:f["r-freq"].value,prochaine:date,versId:type==="virement"?vers:""});
-    if(nouveau) F.reguliers.push(x); enregistrer(); toast(nouveau?"Mouvement régulier ajouté":"Mouvement enregistré"); formCompte(c); };
+    if(nouveau) F.reguliers.push(x); enregistrer(); appliquerReguliers(); toast(nouveau?"Mouvement régulier ajouté":"Mouvement enregistré"); formCompte(c); };
   if(!nouveau) document.getElementById("b-rsuppr").onclick=()=>{ if(!confirm(`Supprimer « ${r.libelle} » ?`)) return;
     F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Mouvement supprimé"); formCompte(c); };
 }
