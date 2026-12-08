@@ -385,15 +385,16 @@ function ecranBudget(){
 /* ---------- Crédits : mensualités et reste à payer ---------- */
 const estCredit=r=>r.type==="depense"&&(catDe(r)==="credits"||catDe(r)==="etalement");
 // Dates d'échéance d'un mouvement régulier entre a (exclue) et b (incluse)
-function echeancesEntre(r,a,b){ let n=0; const debut=dateDe(r.prochaine);
-  for(let k=0;k<2000;k++){ let d; if(r.freq==="semaine"){ d=new Date(debut); d.setDate(d.getDate()+7*k); } else d=plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1));
-    if(d>b||(r.fin&&d>dateDe(r.fin))) break; if(d>a) n++; } return n; }
+function echeancesEntre(r,a,b){ let n=0; const debut=dateDe(r.prochaine), pas=k=>{ if(r.freq==="semaine"){ const d=new Date(debut); d.setDate(d.getDate()+7*k); return d; } return plusMois(debut,k*({mois:1,trimestre:3,an:12}[r.freq]||1)); };
+  for(let k=-1;k>-600;k--){ const d=pas(k); if(d<=a) break; if(d<=b) n++; } // avant la 1re date notée dans l'appli
+  for(let k=0;k<2000;k++){ const d=pas(k); if(d>b||(r.fin&&d>dateDe(r.fin))) break; if(d>a) n++; } return n; }
 // Reste à payer : celui indiqué, moins les mensualités prélevées depuis ; sinon calculé jusqu'à la date de fin
 function resteCredit(r){
-  if(r.credit){ const fait=r.applique?echeancesEntre(r,dateDe(r.credit.au),dateDe(r.applique)):0; return r2(Math.max(0,r.credit.reste-fait*r.montant)); }
+  if(r.credit){ const auj=aujourdhui(), lim=r.applique&&dateDe(r.applique)>auj?dateDe(r.applique):auj; // mensualité passée en avance : déjà déduite
+    return r2(Math.max(0,r.credit.reste-echeancesEntre(r,dateDe(r.credit.au),lim)*r.montant)); }
   if(r.fin) return r2(occurrences(r,dateDe(r.fin)).length*r.montant);
   return null; }
-const departCredit=r=>r.credit?.depart||r.etale?.total||null;
+const departCredit=r=>r.credit?.total||r.etale?.total||null;
 function ecranCredits(){
   barreQui(); onglets("credits"); window.scrollTo(0,0);
   const auj=aujourdhui(), cr=F.reguliers.filter(r=>estCredit(r)&&(actifR(r)||(r.credit&&resteCredit(r)>0))).map(r=>({r,c:F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"},reste:resteCredit(r)}));
@@ -404,7 +405,7 @@ function ecranCredits(){
     const pct=dep&&reste!==null?Math.max(0,Math.min(100,Math.round((1-reste/dep)*100))):null;
     return `<button class="card ligne-credit" data-cr="${r.id}" style="display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer">
       <div class="credit-tete"><span class="cat-ic" aria-hidden="true">${reste!==null&&reste<=0.004?"✅":ic}</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${h(c.nom)}${proch?` · prochain le ${dateTxt(proch)}`:""}</div></div><span class="chev" aria-hidden="true">›</span></div>
-      ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % remboursé"><i style="width:${pct}%"></i></div><div class="s">${pct} % remboursé</div>`:""}
+      ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % remboursé"><i style="width:${pct}%"></i></div><div class="s">${pct} % remboursé · ${montant(r2(dep-reste),c.devise)} déjà payés sur ${montant(dep,c.devise)}</div>`:reste!==null?`<div class="s" style="margin-top:8px">Ajoutez le montant emprunté pour voir combien est déjà remboursé.</div>`:""}
       <div class="chiffres"><div><span class="s">Mensualité</span><b class="num">${montant(r.montant,c.devise)}</b></div>
         <div><span class="s">Reste à payer</span><b class="num" style="color:${reste===null?"var(--muted)":"var(--bad)"}">${reste===null?"à indiquer":montant(reste,c.devise)}</b></div>
         <div><span class="s">Fin ${r.fin&&!r.credit?"prévue":"estimée"}</span><b>${fin?fin.toLocaleDateString("fr-FR",{month:"short",year:"numeric"}):"—"}</b></div></div>
@@ -427,8 +428,12 @@ function formCredit(r){
     <form class="card" id="f-cr" autocomplete="off" novalidate><h2>💳 ${h(r.libelle)}</h2>
       <p class="note" style="margin-top:-4px">${montant(r.montant,c.devise)} · ${quand(r)} · ${h(c.nom)}</p>
       <div id="err" class="err" role="alert" hidden></div>
-      <div class="fld"><label for="cr-reste">Reste à payer aujourd'hui (${DEVISES[c.devise]})</label><input id="cr-reste" inputmode="decimal" class="gros-champ depense" placeholder="0,00" value="${reste===null?"":String(reste.toFixed(2)).replace(".",",")}">
+      <div class="fld"><label for="cr-reste">Reste à payer (${DEVISES[c.devise]})</label><input id="cr-reste" inputmode="decimal" class="gros-champ depense" placeholder="0,00" value="${r.credit?String(r.credit.reste.toFixed(2)).replace(".",","):reste===null?"":String(reste.toFixed(2)).replace(".",",")}">
         <span class="hint">Le « capital restant dû » ou « montant restant à rembourser » de votre relevé ou de l'espace client. Corrigez-le quand vous voulez : les mensualités prélevées ensuite le feront baisser toutes seules.</span></div>
+      <div class="fld"><label for="cr-au">Montant indiqué à la date du</label><input id="cr-au" type="date" value="${r.credit?.au&&r.credit.au<=iso(aujourdhui())?h(r.credit.au):iso(aujourdhui())}" max="${iso(aujourdhui())}">
+        <span class="hint">La date du relevé. Les mensualités prélevées <b>après</b> cette date sont retirées toutes seules.</span></div>
+      <div class="fld"><label for="cr-total">Montant emprunté au départ (facultatif)</label><input id="cr-total" inputmode="decimal" placeholder="Ex : 5 000,00" value="${r.credit?.total?String(r.credit.total.toFixed(2)).replace(".",","):""}">
+        <span class="hint">Pour voir le pourcentage déjà remboursé. Sur le contrat : « montant du crédit » ou « montant total dû ».</span></div>
       <button class="btn pri full">Enregistrer</button>
       <button type="button" class="btn full" id="b-mens" style="margin-top:10px">✏️ Modifier la mensualité, la date ou le compte</button></form>`;
   document.getElementById("retour").onclick=ecranCredits;
@@ -436,8 +441,10 @@ function formCredit(r){
   const f=document.getElementById("f-cr"), err=document.getElementById("err");
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true; const v=lireMontant(f["cr-reste"].value);
     if(isNaN(v)||v<0){ err.textContent="Indiquez le reste à payer (exemple : 15 279,31)."; err.hidden=false; return; }
-    const au=iso(aujourdhui()), ap=r.applique&&r.applique>au?r.applique:au; // une mensualité déjà passée en avance est déjà déduite
-    r.credit={reste:r2(v),au:ap,depart:Math.max(r.credit?.depart||0,departCredit(r)||0,r2(v))}; enregistrer(); toast("Reste à payer enregistré"); ecranCredits(); };
+    const au=f["cr-au"].value||iso(aujourdhui()), t=f["cr-total"].value.trim()?lireMontant(f["cr-total"].value):0;
+    if(au>iso(aujourdhui())){ err.textContent="La date ne peut pas être dans le futur."; err.hidden=false; return; }
+    if(isNaN(t)||t<0||(t>0&&t<v)){ err.textContent="Le montant emprunté doit être plus grand que le reste à payer (ou laissez-le vide)."; err.hidden=false; return; }
+    r.credit={reste:r2(v),au,...(t>0?{total:r2(t)}:{})}; enregistrer(); toast(`Enregistré · reste à payer aujourd'hui : ${montant(resteCredit(r),c.devise)}`); ecranCredits(); };
 }
 // Passer en avance : un prélèvement ou un versement des prochains jours est déjà arrivé sur le compte
 const AVANCE_JOURS=5;
