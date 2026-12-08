@@ -133,7 +133,13 @@ select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6p
 .etal .chk{display:flex;align-items:center;gap:8px;font-weight:600;cursor:pointer}.etal .chk input{width:20px;height:20px;accent-color:var(--accent)}
 .mois-nav{display:flex;align-items:center;justify-content:space-between}
 .repart{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:13px;color:var(--muted)}.repart b{color:var(--text)}
-.cat-tete{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.cat-tete{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
+details.cat>summary{list-style:none;cursor:pointer;padding:10px 2px;margin:4px 0 0;font-size:15px;color:var(--text);border-radius:8px}
+details.cat>summary::-webkit-details-marker{display:none}
+details.cat>summary:focus-visible{outline:3px solid var(--accent)}
+details.cat .nb{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--line);color:var(--muted);font-size:12px;text-align:center}
+.cat-d{display:flex;align-items:center;gap:10px}.chev{font-size:20px;color:var(--muted);transition:transform .15s}
+details.cat[open]>summary .chev{transform:rotate(90deg)}
 .fleches{display:flex;flex-direction:column;gap:4px}
 .fleches .btn{padding:4px 12px;font-size:14px;line-height:1;border-radius:8px}
 .fleches .btn:disabled{opacity:.3}
@@ -337,18 +343,20 @@ function ecranBudget(){
     return `<button class="ligne compte" data-r="${r.id}"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(r.libelle)}</b>
       <div class="s">${quand(r)} · ${h(c.nom)}</div></div>
       <div style="text-align:right"><b class="num" style="color:${entre?"var(--accent)":"inherit"}">${entre?"+":"−"}${montant(r.montant,c.devise)}</b>${r.freq!=="mois"||c.devise!=="EUR"?`<div class="s num">≈ ${montant(mensuelEUR(r))}/mois</div>`:""}</div></button>`; };
-  const groupes=(l,CATS)=>Object.keys(CATS).map(k=>{ const g=l.filter(r=>catDe(r)===k).sort((a,b)=>mensuelEUR(b)-mensuelEUR(a)); if(!g.length) return "";
-    return `<div class="cat-tete"><span>${CATS[k][0]} ${CATS[k][1]}</span><b class="num">${montant(tot(g))}</b></div>${g.map(r=>ligne(r,CATS[k][0])).join("")}`; }).join("");
+  // Catégories repliables : fermées au départ, l'appli se souvient de celles qu'on ouvre
+  let ouverts=[]; try{ ouverts=JSON.parse(localStorage.getItem("bc_budget_ouverts")||"[]"); }catch(e){}
+  const groupes=(l,CATS,pre)=>Object.keys(CATS).map(k=>{ const g=l.filter(r=>catDe(r)===k).sort((a,b)=>mensuelEUR(b)-mensuelEUR(a)); if(!g.length) return "";
+    return `<details class="cat" data-k="${pre}:${k}" ${ouverts.includes(pre+":"+k)?"open":""}><summary class="cat-tete"><span>${CATS[k][0]} ${CATS[k][1]} <span class="nb">${g.length}</span></span><span class="cat-d"><b class="num">${montant(tot(g))}</b><span class="chev" aria-hidden="true">›</span></span></summary>${g.map(r=>ligne(r,CATS[k][0])).join("")}</details>`; }).join("");
   app.innerHTML=`<h1 style="margin-bottom:14px">Budget du mois</h1>
     <div class="card"><div class="bilan"><div><span class="s">Revenus fixes</span><b class="num" style="color:var(--accent)">+${montant(tRev)}</b></div>
       <div><span class="s">Charges fixes</span><b class="num">−${montant(tDep)}</b></div></div>
       <div class="reste niv-${niveau(reste)}" style="margin-top:12px"><span>Reste à vivre par mois</span><b class="num">${montant(reste)}</b></div>
       <p class="hint" style="margin:8px 0 0">Pour les courses, les sorties et l'imprévu.${chf?" Montants en CHF convertis à environ 1 CHF = 1,09 €.":""}</p></div>
     ${F.reguliers.length?blocAvance():""}
-    <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">📌 Charges fixes</h2><div class="grow"></div><button class="btn pri petit" id="b-dep">+ Charge</button></div>
-      ${groupes(dep,CATS_DEP)||'<p class="hint">Aucune charge fixe pour l\'instant.</p>'}</div>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">💼 Revenus fixes</h2><div class="grow"></div><button class="btn petit" id="b-rev">+ Revenu</button></div>
-      ${groupes(rev,CATS_REV)||'<p class="hint">Aucun revenu fixe pour l\'instant.</p>'}</div>
+      ${groupes(rev,CATS_REV,"rev")||'<p class="hint">Aucun revenu fixe pour l\'instant.</p>'}</div>
+    <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">📌 Charges fixes</h2><div class="grow"></div><button class="btn pri petit" id="b-dep">+ Charge</button></div>
+      ${groupes(dep,CATS_DEP,"dep")||'<p class="hint">Aucune charge fixe pour l\'instant.</p>'}</div>
     ${vir.length?`<div class="card"><h2>🔁 Virements réguliers</h2><p class="hint" style="margin-top:-6px">Épargne et virements entre vos comptes : ils ne changent pas le reste à vivre.</p>${vir.map(r=>ligne(r,"🔁")).join("")}</div>`:""}
     <p class="hint" style="text-align:center">Chaque ligne se déduit toute seule du compte choisi à sa date, et apparaît dans son historique.</p>
     <p style="text-align:center"><button class="btn ghost" id="b-cimport">📥 Importer des charges depuis un fichier</button><input type="file" id="i-cimport" accept=".json,application/json" hidden></p>`;
@@ -357,6 +365,7 @@ function ecranBudget(){
   document.getElementById("b-rev").onclick=()=>c0()?formRegulier(c0(),null,"budget","revenu"):toast("Ajoutez d'abord un compte");
   app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.r); formRegulier(F.comptes.find(c=>c.id===r.compteId)||c0(),r,"budget"); });
   lierAvance();
+  app.querySelectorAll("details.cat").forEach(d=>d.ontoggle=()=>{ const k=d.dataset.k; ouverts=ouverts.filter(x=>x!==k); if(d.open) ouverts.push(k); try{ localStorage.setItem("bc_budget_ouverts",JSON.stringify(ouverts)); }catch(e){} });
   const inp=document.getElementById("i-cimport"); document.getElementById("b-cimport").onclick=()=>inp.click();
   inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ importerFichier(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier Budget Cocon."); } };
 }
