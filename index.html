@@ -425,21 +425,23 @@ function interetsAnnee(c,delta=0){
     tot+=Math.max(0,mini)*t/24; }
   return r2(tot); }
 // Plafonds connus des livrets réglementés (proposés selon le nom du compte)
+const plafondDe=c=>c.plafond===0?0:(c.plafond||plafondConnu(c.nom)); // 0 = « pas de plafond » choisi exprès
 function plafondConnu(nom){ const n=cle(nom||""); return /livret a\b|livret bleu/.test(n)?22950:/ldds|ldd\b|developpement durable/.test(n)?12000:/\blep\b|epargne populaire/.test(n)?10000:/livret jeune/.test(n)?1600:0; }
 const pc=v=>String(v).replace(".",",")+" %";
 const parMoisEpargne=c=>r2(versementsEpargne(c).reduce((s,r)=>s+r.montant*(PAR_MOIS[r.freq]||1),0));
 function ecranEpargne(){
   barreQui(); onglets("epargne"); window.scrollTo(0,0);
   const cs=comptesTries().filter(estEpargne), eur=(c,v)=>v*(TAUX_EUR[c.devise]||1);
-  const total=r2(cs.reduce((s,c)=>s+eur(c,c.solde),0)), mois=r2(cs.reduce((s,c)=>s+eur(c,parMoisEpargne(c)),0)), inter=r2(cs.reduce((s,c)=>s+eur(c,interetsAn(c)),0));
+  const total=r2(cs.reduce((s,c)=>s+eur(c,c.solde),0)), mois=r2(cs.reduce((s,c)=>s+eur(c,parMoisEpargne(c)),0));
   app.innerHTML=`<div class="barre-comptes" style="margin:0 0 14px"><h1 style="margin:0">Épargne</h1><div class="grow"></div><button class="btn pri petit" id="b-ep">+ Compte épargne</button></div>
     <div class="card"><div class="bilan"><div><span class="s">Total épargné</span><b class="num" style="color:var(--accent)">${montant(total)}</b></div>
       <div><span class="s">Mis de côté</span><b class="num">${montant(mois)}<span class="s"> /mois</span></b></div></div>
-      ${inter?`<p class="hint" style="margin:8px 0 0">📈 Intérêts ≈ <b style="color:var(--accent)">+${montant(r2(cs.reduce((s,c)=>s+eur(c,interetsAnnee(c)),0)))}</b> au 31 décembre (≈ ${montant(inter)} sur 12 mois).</p>`:""}
-      ${mois||inter?`<p class="hint" style="margin:6px 0 0">Dans 1 an : environ <b>${montant(r2(total+mois*12+inter))}</b>${inter?", intérêts compris":" (ajoutez le taux de vos livrets pour compter les intérêts)"}.</p>`:`<p class="hint" style="margin:8px 0 0">Ajoutez un versement régulier pour mettre de côté chaque mois sans y penser.</p>`}</div>
+      ${mois?"":`<p class="hint" style="margin:8px 0 0">Ajoutez un versement régulier pour mettre de côté chaque mois sans y penser.</p>`}</div>
     ${cs.map(c=>{ const m=parMoisEpargne(c), ob=c.objectif, pct=ob?.montant?Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100))):null;
       return `<button class="card ligne-credit" data-ep="${c.id}"><div class="lc-l1"><b class="lc-nom">${TYPES.epargne[0]} ${h(c.nom)}</b><span class="lc-mens"><b class="num" style="color:var(--accent)">${montant(c.solde,c.devise)}</b></span><span class="chev" aria-hidden="true">›</span></div>
         <div class="lc-l2"><span class="s">${m?`+${montant(m,c.devise)} /mois`:"Pas de versement régulier"}${c.taux>0?` · ${pc(c.taux)}`:""}</span>${ob?.nom?`<span class="s">🎯 ${h(ob.nom)}</span>`:""}</div>
+        ${(()=>{ const pf=plafondDe(c); if(!pf) return ""; const pp=Math.max(0,Math.min(100,Math.round(c.solde/pf*100))), plein=c.solde>=pf-0.004;
+          return `<div class="prog" role="img" aria-label="${pp} % du plafond"><i style="width:${pp}%;background:${plein?"var(--warn)":"var(--accent)"}"></i></div><div class="s">${plein?`<b style="color:var(--warn)">Plafond atteint</b> (${montant(pf,c.devise)})`:`Plafond ${montant(pf,c.devise)} · encore ${montant(r2(pf-c.solde),c.devise)} possible`}</div>`; })()}
         ${pct!==null?`<div class="prog" role="img" aria-label="${pct} % de l'objectif"><i style="width:${pct}%"></i></div><div class="s">${pct} % de l'objectif de ${montant(ob.montant,c.devise)}</div>`:""}</button>`; }).join("")
       ||`<div class="card"><p class="hint" style="margin:0">Aucun compte épargne pour l'instant. Touchez « + Compte épargne » pour ajouter un Livret A, un PEL, une tirelire…</p></div>`}`;
   document.getElementById("b-ep").onclick=()=>formCompte(null,"epargne");
@@ -451,7 +453,7 @@ function menuEp(k,ic,titre,sous,contenu){ let o=[]; try{ o=JSON.parse(localStora
 function ficheEpargne(c){
   if(!c||!F.comptes.includes(c)) return ecranEpargne();
   barreQui(); onglets("epargne"); window.scrollTo(0,0);
-  const m=parMoisEpargne(c), ob=c.objectif||{}, vs=versementsEpargne(c), autres=F.comptes.filter(x=>x!==c&&x.devise===c.devise);
+  const PF=plafondDe(c), m=parMoisEpargne(c), ob=c.objectif||{}, vs=versementsEpargne(c), autres=F.comptes.filter(x=>x!==c&&x.devise===c.devise);
   const reste=ob.montant?r2(ob.montant-c.solde):0, nbMois=reste>0&&m>0?Math.ceil(reste/m):0;
   const num=v=>v?String((+v).toFixed(2)).replace(".",","):"";
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Épargne</button></p>
@@ -461,8 +463,8 @@ function ficheEpargne(c){
         <div><span class="s">Mis de côté</span><b class="num">${m?montant(m,c.devise)+" /mois":"—"}</b></div>
         <div><span class="s">Taux</span><b class="num">${c.taux>0?pc(c.taux):"—"}</b></div>
         ${c.taux>0?`<div><span class="s">Intérêts au 31 déc. ≈</span><b class="num" style="color:var(--accent)">+${montant(interetsAnnee(c),c.devise)}</b></div>`:""}
-        ${c.plafond?`<div style="grid-column:1/-1"><span class="s">Plafond ${montant(c.plafond,c.devise)}</span><div class="prog" style="margin:4px 0 4px"><i style="width:${Math.max(0,Math.min(100,Math.round(c.solde/c.plafond*100)))}%;background:${c.solde>=c.plafond?"var(--warn)":"var(--accent)"}"></i></div>
-          <span class="s">${c.solde>=c.plafond?"Plafond atteint : vous ne pouvez plus verser (les intérêts, eux, s'ajoutent quand même).":`Vous pouvez encore verser ${montant(r2(c.plafond-c.solde),c.devise)}${m?` · plafond atteint vers ${plusMois(aujourdhui(),Math.ceil((c.plafond-c.solde)/m)).toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}`:""}`}</span></div>`:""}
+        ${PF?`<div style="grid-column:1/-1"><span class="s">Plafond ${montant(PF,c.devise)}</span><div class="prog" style="margin:4px 0 4px"><i style="width:${Math.max(0,Math.min(100,Math.round(c.solde/PF*100)))}%;background:${c.solde>=PF?"var(--warn)":"var(--accent)"}"></i></div>
+          <span class="s">${c.solde>=PF?"Plafond atteint : vous ne pouvez plus verser (les intérêts, eux, s'ajoutent quand même).":`Vous pouvez encore verser ${montant(r2(PF-c.solde),c.devise)}${m?` · plafond atteint vers ${plusMois(aujourdhui(),Math.ceil((PF-c.solde)/m)).toLocaleDateString("fr-FR",{month:"long",year:"numeric"})}`:""}`}</span></div>`:""}
         ${m||c.taux>0?`<div><span class="s">Dans 1 an ≈</span><b class="num">${montant(r2(c.solde+m*12+interetsAn(c)),c.devise)}</b></div>`:""}
         ${ob.montant?`<div><span class="s">Objectif${ob.nom?" · "+h(ob.nom):""}</span><b class="num">${montant(ob.montant,c.devise)}</b></div>
         <div style="grid-column:1/-1"><div class="prog" style="margin:2px 0 4px"><i style="width:${Math.max(0,Math.min(100,Math.round(c.solde/ob.montant*100)))}%"></i></div>
@@ -478,12 +480,12 @@ function ficheEpargne(c){
     ${menuEp("vr","🔁","Versements réguliers",vs.length?`${vs.length} · +${montant(m,c.devise)} /mois`:"Aucun pour l'instant",`
       ${vs.map(r=>{ const src=F.comptes.find(x=>x.id===r.compteId); return `<button class="ligne compte" data-vr="${r.id}"><span class="ic" aria-hidden="true">🔁</span><div class="mid"><b>${h(r.libelle)}</b><div class="s">${quand(r)} · depuis ${h(src?.nom||"?")}</div></div><b class="num" style="color:var(--accent)">+${montant(r.montant,c.devise)}</b></button>`; }).join("")||'<p class="hint" style="margin:0 0 10px">Aucun. Un versement régulier met de l\'argent de côté tout seul, chaque mois.</p>'}
       ${autres.length?`<button class="btn full" id="b-vr" style="margin-top:8px">+ Ajouter un versement régulier</button>`:""}`)}
-    ${menuEp("taux","📈","Taux, plafond et intérêts",[c.taux>0?`${pc(c.taux)} · ≈ +${montant(interetsAnnee(c),c.devise)} au 31 déc.`:"Taux à indiquer",c.plafond?`plafond ${montant(c.plafond,c.devise)}`:""].filter(Boolean).join(" · "),`<form id="f-taux" autocomplete="off" novalidate>
+    ${menuEp("taux","📈","Taux, plafond et intérêts",[c.taux>0?`${pc(c.taux)} · ≈ +${montant(interetsAnnee(c),c.devise)} au 31 déc.`:"Taux à indiquer",PF?`plafond ${montant(PF,c.devise)}`:""].filter(Boolean).join(" · "),`<form id="f-taux" autocomplete="off" novalidate>
         <div id="err-t" class="err" role="alert" hidden></div>
         <div class="fld"><label for="t-taux">Taux d'intérêt (% par an)</label><input id="t-taux" inputmode="decimal" placeholder="Ex : 1,7" value="${c.taux>0?String(c.taux).replace(".",","):""}">
           <span class="hint">Le taux indiqué par votre banque pour ce livret. Mettez 0 s'il ne rapporte rien.</span></div>
         <p class="hint" id="t-txt" style="margin:-4px 0 12px"></p>
-        <div class="fld"><label for="t-plaf">Plafond (facultatif)</label><input id="t-plaf" inputmode="decimal" placeholder="${plafondConnu(c.nom)?String(plafondConnu(c.nom)).replace(/\B(?=(\d{3})+(?!\d))/g," "):"Ex : 22 950"}" value="${c.plafond?String(c.plafond).replace(".",","):plafondConnu(c.nom)?String(plafondConnu(c.nom)):""}">
+        <div class="fld"><label for="t-plaf">Plafond (facultatif)</label><input id="t-plaf" inputmode="decimal" placeholder="${plafondConnu(c.nom)?String(plafondConnu(c.nom)).replace(/\B(?=(\d{3})+(?!\d))/g," "):"Ex : 22 950"}" value="${plafondDe(c)?String(plafondDe(c)).replace(".",","):""}">
           <span class="hint">Le montant maximum que vous pouvez verser (Livret A : 22 950 €, LDDS : 12 000 €, LEP : 10 000 €). Laissez vide s'il n'y en a pas.</span></div>
         <button class="btn full">Enregistrer</button></form>
       <form id="f-int" autocomplete="off" novalidate style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line)">
@@ -506,14 +508,14 @@ function ficheEpargne(c){
   if(autres.length){ const majM=()=>{ const out=fm.querySelector("[name=m-sens]:checked").value==="out"; fm.querySelector("#l-mcpt").textContent=out?"Vers le compte":"Depuis le compte"; fm.querySelector("#b-mvt").textContent=out?"Retirer":"Mettre de côté";
       const mt=lireMontant(fm["m-mt"].value), txt=fm.querySelector("#m-txt"); if(!(mt>0)){ txt.innerHTML=""; return; }
       const morceaux=[];
-      if(!out&&c.plafond&&c.solde+mt>c.plafond+0.004) morceaux.push(`<span style="color:var(--bad)">Dépasse le plafond : vous pouvez verser au plus ${montant(Math.max(0,r2(c.plafond-c.solde)),c.devise)}.</span>`);
+      if(!out&&PF&&c.solde+mt>PF+0.004) morceaux.push(`<span style="color:var(--bad)">Dépasse le plafond : vous pouvez verser au plus ${montant(Math.max(0,r2(PF-c.solde)),c.devise)}.</span>`);
       if(c.taux>0){ const avant=interetsAnnee(c), apres=interetsAnnee(c,out?-mt:mt), dif=r2(apres-avant);
         morceaux.push(`Intérêts au 31 décembre : ${montant(avant,c.devise)} → <b>${montant(apres,c.devise)}</b> (${dif>=0?"+":"−"}${montant(Math.abs(dif),c.devise)})${out&&dif<0?". L'argent retiré ne rapporte plus dès le début de la quinzaine.":!out?". Un versement rapporte à partir du 1er ou du 16 qui suit.":""}`); }
       txt.innerHTML=morceaux.join("<br>"); };
     fm.querySelectorAll("[name=m-sens]").forEach(x=>x.onchange=majM); fm["m-mt"].addEventListener("input",majM);
     fm.onsubmit=e=>{ e.preventDefault(); const err=fm.querySelector("#err-m"); err.hidden=true; const mt=lireMontant(fm["m-mt"].value), out=fm.querySelector("[name=m-sens]:checked").value==="out", o=F.comptes.find(x=>x.id===fm["m-cpt"].value);
       if(isNaN(mt)||mt<=0){ err.textContent="Indiquez le montant (exemple : 50)."; err.hidden=false; return; }
-      if(!out&&c.plafond&&c.solde+mt>c.plafond+0.004){ err.textContent=`Ce versement dépasse le plafond de ${montant(c.plafond,c.devise)} : vous pouvez verser au plus ${montant(Math.max(0,r2(c.plafond-c.solde)),c.devise)}.`; err.hidden=false; return; }
+      if(!out&&PF&&c.solde+mt>PF+0.004){ err.textContent=`Ce versement dépasse le plafond de ${montant(PF,c.devise)} : vous pouvez verser au plus ${montant(Math.max(0,r2(PF-c.solde)),c.devise)}.`; err.hidden=false; return; }
       if(out&&mt>c.solde+0.004&&!confirm(`Le compte épargne n'a que ${montant(c.solde,c.devise)}. Retirer quand même ${montant(mt,c.devise)} ?`)) return;
       const de=out?c:o, vers=out?o:c, q=new Date().toISOString(), v=r2(mt);
       de.solde=r2(de.solde-v); noter(de,{date:q,type:"virement",libelle:`Virement → ${vers.nom}`,montant:-v});
@@ -525,7 +527,7 @@ function ficheEpargne(c){
     if(isNaN(t)||t<0||t>30){ err.textContent="Indiquez le taux en % (exemple : 1,7)."; err.hidden=false; return; }
     const pb=ft["t-plaf"].value.trim(), pl=pb?lireMontant(pb):0;
     if(isNaN(pl)||pl<0){ err.textContent="Le plafond n'est pas un montant valide (exemple : 22 950)."; err.hidden=false; return; }
-    if(t>0) c.taux=Math.round(t*100)/100; else delete c.taux; if(pl>0) c.plafond=r2(pl); else delete c.plafond;
+    if(t>0) c.taux=Math.round(t*100)/100; else delete c.taux; if(pl>0) c.plafond=r2(pl); else if(plafondConnu(c.nom)) c.plafond=0; else delete c.plafond;
     enregistrer(); toast("Enregistré"); ficheEpargne(c); };
   const fi=document.getElementById("f-int");
   fi.onsubmit=e=>{ e.preventDefault(); const err=fi.querySelector("#err-i"); err.hidden=true; const mt=lireMontant(fi["i-mt"].value), d=fi["i-date"].value;
