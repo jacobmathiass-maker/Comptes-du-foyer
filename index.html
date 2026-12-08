@@ -113,6 +113,10 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .barre-comptes .grow{flex:1}
 select.mini{font:inherit;font-size:13px;font-weight:600;color:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);max-width:120px}
 .btn.petit{padding:6px 10px;font-size:13px;border-radius:10px}
+.bilan{display:flex;gap:12px}.bilan>div{flex:1;display:flex;flex-direction:column;gap:2px}.bilan b{font-size:20px}.bilan .s{color:var(--muted);font-size:13px}
+.reste{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 14px;border-radius:12px;background:var(--accent);color:var(--accent-text);font-weight:700}.reste b{font-size:22px}
+.reste.niv-bas{background:var(--warn)}.reste.niv-neg{background:var(--bad)}
+.cat-tete{display:flex;justify-content:space-between;font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 0;padding-bottom:4px;border-bottom:1px solid var(--line)}
 .fleches{display:flex;flex-direction:column;gap:4px}
 .fleches .btn{padding:4px 12px;font-size:14px;line-height:1;border-radius:8px}
 .fleches .btn:disabled{opacity:.3}
@@ -296,6 +300,85 @@ function ecranBientot(onglet,ic,titre,texte){
     <h2 style="margin:8px 0 6px">Bientôt disponible</h2><p class="note" style="margin:0">${texte}</p></div>`;
 }
 /* ---------- Comptes ---------- */
+/* ---------- Budget : charges fixes, revenus fixes, reste à vivre ---------- */
+const CATS_DEP={logement:["🏠","Logement"],energie:["⚡","Énergie & eau"],assurances:["🛡️","Assurances & santé"],credits:["💳","Crédits"],telecom:["📱","Téléphone & internet"],abonnements:["🎵","Abonnements"],transport:["🚗","Transport"],banque:["🏦","Frais bancaires"],impots:["🧾","Impôts"],autres:["📦","Autres charges"]};
+const CATS_REV={salaire:["💼","Salaire"],pension:["🎖️","Pension"],allocations:["👶","Allocations"],chomage:["🤝","Chômage"],autre:["➕","Autre revenu"]};
+const TAUX_EUR={EUR:1,CHF:1.087}; // 1 CHF ≈ 1,087 € (taux Revolut de novembre 2026)
+const PAR_MOIS={semaine:52/12,mois:1,trimestre:1/3,an:1/12};
+const catDe=r=>r.type==="revenu"?(CATS_REV[r.categorie]?r.categorie:"autre"):(CATS_DEP[r.categorie]?r.categorie:"autres");
+function mensuelEUR(r){ const c=F.comptes.find(x=>x.id===r.compteId); return r.montant*(PAR_MOIS[r.freq]||1)*(TAUX_EUR[c?.devise]||1); }
+function prochaineDuJour(j){ const a=aujourdhui(); for(let k=0;k<2;k++){ const d=new Date(a.getFullYear(),a.getMonth()+k,1); d.setDate(Math.min(j,new Date(d.getFullYear(),d.getMonth()+1,0).getDate())); if(d>a) return iso(d); } }
+function quand(r){ if(r.freq==="mois") return `le ${dateDe(r.prochaine).getDate()} du mois`; const p=occurrences(r,plusMois(aujourdhui(),13))[0]; return FREQS[r.freq].toLowerCase()+(p?` · prochain le ${dateTxt(p)}`:""); }
+function ecranBudget(){
+  barreQui(); onglets("budget"); window.scrollTo(0,0);
+  const rs=F.reguliers, dep=rs.filter(r=>r.type==="depense"), rev=rs.filter(r=>r.type==="revenu"), vir=rs.filter(r=>r.type==="virement");
+  const tot=l=>r2(l.reduce((s,r)=>s+mensuelEUR(r),0)), tDep=tot(dep), tRev=tot(rev), reste=r2(tRev-tDep);
+  const chf=rs.some(r=>F.comptes.find(c=>c.id===r.compteId)?.devise==="CHF");
+  const ligne=(r,ic)=>{ const c=F.comptes.find(x=>x.id===r.compteId)||{nom:"?",devise:"EUR"}, entre=r.type==="revenu";
+    return `<button class="ligne compte" data-r="${r.id}"><span class="ic" aria-hidden="true">${ic}</span><div class="mid"><b>${h(r.libelle)}</b>
+      <div class="s">${quand(r)} · ${h(c.nom)}</div></div>
+      <div style="text-align:right"><b class="num" style="color:${entre?"var(--accent)":"inherit"}">${entre?"+":"−"}${montant(r.montant,c.devise)}</b>${r.freq!=="mois"||c.devise!=="EUR"?`<div class="s num">≈ ${montant(mensuelEUR(r))}/mois</div>`:""}</div></button>`; };
+  const groupes=(l,CATS)=>Object.keys(CATS).map(k=>{ const g=l.filter(r=>catDe(r)===k).sort((a,b)=>mensuelEUR(b)-mensuelEUR(a)); if(!g.length) return "";
+    return `<div class="cat-tete"><span>${CATS[k][0]} ${CATS[k][1]}</span><b class="num">${montant(tot(g))}</b></div>${g.map(r=>ligne(r,CATS[k][0])).join("")}`; }).join("");
+  app.innerHTML=`<h1 style="margin-bottom:14px">Budget du mois</h1>
+    <div class="card"><div class="bilan"><div><span class="s">Revenus fixes</span><b class="num" style="color:var(--accent)">+${montant(tRev)}</b></div>
+      <div><span class="s">Charges fixes</span><b class="num">−${montant(tDep)}</b></div></div>
+      <div class="reste niv-${niveau(reste)}" style="margin-top:12px"><span>Reste à vivre par mois</span><b class="num">${montant(reste)}</b></div>
+      <p class="hint" style="margin:8px 0 0">Pour les courses, les sorties et l'imprévu.${chf?" Montants en CHF convertis à environ 1 CHF = 1,09 €.":""}</p></div>
+    <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">📌 Charges fixes</h2><div class="grow"></div><button class="btn pri petit" id="b-dep">+ Charge</button></div>
+      ${groupes(dep,CATS_DEP)||'<p class="hint">Aucune charge fixe pour l\'instant.</p>'}</div>
+    <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">💼 Revenus fixes</h2><div class="grow"></div><button class="btn petit" id="b-rev">+ Revenu</button></div>
+      ${groupes(rev,CATS_REV)||'<p class="hint">Aucun revenu fixe pour l\'instant.</p>'}</div>
+    ${vir.length?`<div class="card"><h2>🔁 Virements réguliers</h2><p class="hint" style="margin-top:-6px">Épargne et virements entre vos comptes : ils ne changent pas le reste à vivre.</p>${vir.map(r=>ligne(r,"🔁")).join("")}</div>`:""}
+    <p class="hint" style="text-align:center">Chaque ligne se déduit toute seule du compte choisi à sa date, et apparaît dans son historique.</p>
+    <p style="text-align:center"><button class="btn ghost" id="b-cimport">📥 Importer des charges depuis un fichier</button><input type="file" id="i-cimport" accept=".json,application/json" hidden></p>`;
+  const c0=()=>F.comptes.find(c=>c.type==="courant")||F.comptes[0];
+  document.getElementById("b-dep").onclick=()=>c0()?formRegulier(c0(),null,"budget","depense"):toast("Ajoutez d'abord un compte");
+  document.getElementById("b-rev").onclick=()=>c0()?formRegulier(c0(),null,"budget","revenu"):toast("Ajoutez d'abord un compte");
+  app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ const r=F.reguliers.find(x=>x.id===b.dataset.r); formRegulier(F.comptes.find(c=>c.id===r.compteId)||c0(),r,"budget"); });
+  const inp=document.getElementById("i-cimport"); document.getElementById("b-cimport").onclick=()=>inp.click();
+  inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ importerFichier(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier Budget Cocon."); } };
+}
+function importerFichier(d){ if(d?.budgetCocon==="charges") apercuCharges(d); else apercuImport(d); }
+// Import de charges et revenus fixes : aperçu, choix du compte, rien n'est enregistré sans validation
+function apercuCharges(d){
+  const sans=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().trim();
+  const liste=Array.isArray(d?.mouvements)?d.mouvements.slice(0,100):[];
+  if(!liste.length||!F.comptes.length){ alert(F.comptes.length?"Ce fichier ne contient aucune charge.":"Ajoutez d'abord un compte."); return; }
+  const items=liste.map(x=>{ const type=["depense","revenu","virement"].includes(x.type)?x.type:"depense", dev=DEVISES[x.devise]?x.devise:"EUR";
+    const mot=sans(x.compte).split(/\s+/)[0];
+    const cpt=F.comptes.find(c=>sans(c.nom)===sans(x.compte))||(mot.length>3&&F.comptes.find(c=>sans(c.nom).split(/\s+/)[0]===mot))||F.comptes.find(c=>c.devise===dev&&c.type==="courant")||F.comptes.find(c=>c.type==="courant")||F.comptes[0];
+    const mt=typeof x.montant==="number"&&isFinite(x.montant)&&x.montant>0?r2(x.montant):null, jour=Math.min(31,Math.max(1,parseInt(x.jour)||1));
+    return {libelle:String(x.libelle||"").trim().slice(0,40)||"Charge",type,categorie:String(x.categorie||""),montant:mt,devise:dev,freq:FREQS[x.freq]?x.freq:"mois",jour,compteId:cpt.id,note:String(x.note||"").slice(0,80),
+      existe:F.reguliers.find(r=>sans(r.libelle)===sans(x.libelle))}; }).filter(x=>x.montant);
+  const optC=sel=>F.comptes.map(c=>`<option value="${c.id}" ${c.id===sel?"selected":""}>${h(c.nom)} (${DEVISES[c.devise]})</option>`).join("");
+  const conv=(x,cid)=>{ const dc=F.comptes.find(c=>c.id===cid).devise; return dc===x.devise?x.montant:r2(x.montant*TAUX_EUR[x.devise]/TAUX_EUR[dc]); };
+  barreQui(); onglets("budget"); window.scrollTo(0,0);
+  const bloc=(titre,t)=>{ const l=items.map((x,i)=>[x,i]).filter(([x])=>x.type===t); if(!l.length) return "";
+    return `<h3 style="margin:16px 0 4px">${titre}</h3>`+l.map(([x,i])=>`<div class="ligne" style="align-items:flex-start"><input type="checkbox" id="ci-${i}" data-i="${i}" checked style="width:22px;height:22px;margin-top:8px;accent-color:var(--accent)">
+      <div class="mid"><label for="ci-${i}"><b>${h(x.libelle)}</b> ${x.existe?'<span class="s">· mise à jour</span>':""}</label>
+        <div class="s">${(t==="revenu"?CATS_REV:CATS_DEP)[x.categorie]?.[0]||""} <b>${montant(x.montant,x.devise)}</b> · ${x.freq==="mois"?`le ${x.jour} du mois`:FREQS[x.freq].toLowerCase()}${x.note?` · <i>${h(x.note)}</i>`:""}</div>
+        <div class="fld" style="margin:6px 0 0"><select data-c="${i}" aria-label="Compte pour ${h(x.libelle)}">${optC(x.compteId)}</select></div><div class="s" id="cv-${i}"></div></div></div>`).join(""); };
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Budget</button></p>
+    <div class="card"><h2>📥 Importer des charges fixes</h2>
+      <p class="note">Vérifiez chaque ligne et le compte d'où elle part. Décochez ce qui ne vous concerne plus. Une ligne qui porte déjà le même nom est <b>mise à jour</b>, pas ajoutée en double.</p>
+      <p class="hint">Chaque ligne sera déduite automatiquement du compte choisi à partir de sa prochaine date (rien n'est déduit pour les jours déjà passés).</p>
+      ${bloc("📌 Charges","depense")}${bloc("💼 Revenus","revenu")}${bloc("🔁 Virements","virement")}
+      <button class="btn pri full" id="b-ok" style="margin-top:14px">Ajouter au budget</button></div>`;
+  const majConv=i=>{ const x=items[i], cid=app.querySelector(`[data-c="${i}"]`).value, dc=F.comptes.find(c=>c.id===cid).devise; document.getElementById("cv-"+i).textContent=dc===x.devise?"":`Compte en ${DEVISES[dc]} : sera enregistré ≈ ${montant(conv(x,cid),dc)}`; };
+  items.forEach((x,i)=>{ if(app.querySelector(`[data-c="${i}"]`)){ majConv(i); app.querySelector(`[data-c="${i}"]`).onchange=()=>majConv(i); } });
+  document.getElementById("retour").onclick=ecranBudget;
+  document.getElementById("b-ok").onclick=()=>{ let n=0;
+    items.forEach((x,i)=>{ if(!app.querySelector(`[data-i="${i}"]`)?.checked) return; const cid=app.querySelector(`[data-c="${i}"]`).value;
+      const champs={type:x.type,libelle:x.libelle,categorie:x.categorie,montant:conv(x,cid),freq:x.freq,compteId:cid,versId:""};
+      const cible=x.existe&&F.reguliers.includes(x.existe)?x.existe:null;
+      if(cible){ const date=cible.compteId===cid?cible.prochaine:prochaineDuJour(x.jour); Object.assign(cible,champs,{prochaine:cible.prochaine&&cible.freq===x.freq?date:prochaineDuJour(x.jour)}); }
+      else F.reguliers.push({id:uid(),cree:new Date().toISOString(),prochaine:prochaineDuJour(x.jour),...champs});
+      n++; });
+    if(!n){ toast("Aucune ligne cochée"); return; }
+    enregistrer(); appliquerReguliers(); toast(`${n} ligne${n>1?"s":""} ajoutée${n>1?"s":""} au budget`); ecranBudget(); };
+}
+
 const TYPES={courant:["💳","Compte courant"],epargne:["🐷","Livret / épargne"],especes:["💶","Espèces"],autre:["📁","Autre"]};
 const DEVISES={EUR:"€",CHF:"CHF"};
 const r2=x=>Math.round((+x||0)*100)/100;
@@ -413,7 +496,7 @@ function lierComptes(){
   document.getElementById("s-horizon").onchange=e=>{ try{ localStorage.setItem("bc_horizon",e.target.value); }catch(x){} const y=window.scrollY; ecranAccueil(); window.scrollTo(0,y); };
   const inp=document.getElementById("i-import");
   document.getElementById("b-import").onclick=()=>inp.click();
-  inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ apercuImport(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier de comptes Budget Cocon."); } };
+  inp.onchange=async()=>{ const fi=inp.files[0]; if(!fi) return; try{ importerFichier(JSON.parse(await fi.text())); }catch(e){ alert("Ce fichier ne peut pas être lu : ce n'est pas un fichier Budget Cocon."); } };
   app.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>ecranCompte(F.comptes.find(c=>c.id===b.dataset.c)));
 }
 // Import de comptes depuis un fichier .json : on montre d'abord ce qui sera ajouté, rien n'est enregistré sans validation
@@ -530,38 +613,44 @@ function blocReguliers(c){
     ${rs.map(ligne).join("")||'<p class="hint" style="margin:0 0 12px">Aucun pour l\'instant.</p>'}
     <button class="btn full" id="b-reg" style="margin-top:8px">+ Ajouter un mouvement régulier</button></div>`;
 }
-function formRegulier(c,r){
-  barreQui(); onglets("accueil"); window.scrollTo(0,0); const nouveau=!r;
-  const v=r||{type:"depense",libelle:"",montant:"",freq:"mois",prochaine:iso(aujourdhui()),compteId:c.id,versId:""};
-  const autres=F.comptes.filter(x=>x.id!==v.compteId&&x.devise===(F.comptes.find(y=>y.id===v.compteId)||c).devise);
-  const opt=(o,sel)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${h(t)}</option>`).join("");
-  const src=F.comptes.find(x=>x.id===v.compteId)||c;
-  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${h(c.nom)}</button></p>
-    <form class="card" id="f-reg" autocomplete="off" novalidate><h2>${nouveau?"➕ Mouvement régulier":"✏️ Mouvement régulier"}</h2>
-      <p class="hint" style="margin-top:-6px">Compte : <b>${h(src.nom)}</b></p>
+function formRegulier(c,r,depuis="compte",typeDefaut="depense"){
+  barreQui(); onglets(depuis==="budget"?"budget":"accueil"); window.scrollTo(0,0); const nouveau=!r;
+  const v=r||{type:typeDefaut,libelle:"",montant:"",freq:"mois",prochaine:iso(aujourdhui()),compteId:c.id,versId:"",categorie:""};
+  const opt=(o,sel)=>Object.entries(o).map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${h(Array.isArray(t)?t[0]+" "+t[1]:t)}</option>`).join("");
+  const retour=()=>depuis==="budget"?ecranBudget():formCompte(c);
+  app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ ${depuis==="budget"?"Budget":h(c.nom)}</button></p>
+    <form class="card" id="f-reg" autocomplete="off" novalidate><h2>${nouveau?"➕ ":"✏️ "}${v.type==="revenu"?"Revenu fixe":v.type==="virement"?"Virement régulier":depuis==="budget"?"Charge fixe":"Mouvement régulier"}</h2>
       <div id="err" class="err" role="alert" hidden></div>
       <div class="fld"><label for="r-type">Type</label><select id="r-type">${opt({depense:"⬆️ Dépense (prélèvement, loyer, abonnement…)",revenu:"⬇️ Revenu (salaire, allocations…)",virement:"🔁 Virement vers un autre compte (épargne…)"},v.type)}</select></div>
-      <div class="fld" id="z-vers" ${v.type==="virement"?"":"hidden"}><label for="r-vers">Vers le compte</label><select id="r-vers">${autres.map(x=>`<option value="${x.id}" ${x.id===v.versId?"selected":""}>${h(x.nom)}</option>`).join("")||'<option value="">Aucun autre compte dans cette devise</option>'}</select></div>
-      <div class="fld"><label for="r-lib">Libellé</label><input id="r-lib" maxlength="40" value="${h(v.libelle)}" placeholder="Ex : Salaire, Loyer, Livret A…"></div>
-      <div class="row2"><div class="fld" style="flex:1"><label for="r-mt">Montant (${DEVISES[src.devise]})</label><input id="r-mt" inputmode="decimal" value="${v.montant===""?"":String(v.montant).replace(".",",")}" placeholder="0,00"></div>
+      <div class="fld"><label for="r-compte" id="l-compte">Compte</label><select id="r-compte">${F.comptes.map(x=>`<option value="${x.id}" ${x.id===v.compteId?"selected":""}>${h(x.nom)} (${DEVISES[x.devise]})</option>`).join("")}</select></div>
+      <div class="fld" id="z-vers"><label for="r-vers">Vers le compte</label><select id="r-vers"></select></div>
+      <div class="fld" id="z-cat"><label for="r-cat">Catégorie</label><select id="r-cat"></select></div>
+      <div class="fld"><label for="r-lib">Libellé</label><input id="r-lib" maxlength="40" value="${h(v.libelle)}" placeholder="Ex : Loyer, Électricité, Salaire…"></div>
+      <div class="row2"><div class="fld" style="flex:1"><label for="r-mt" id="l-mt">Montant</label><input id="r-mt" inputmode="decimal" value="${v.montant===""?"":String(v.montant).replace(".",",")}" placeholder="0,00"></div>
         <div class="fld" style="flex:1"><label for="r-freq">Fréquence</label><select id="r-freq">${opt(FREQS,v.freq)}</select></div></div>
-      <div class="fld"><label for="r-date">Prochaine date</label><input id="r-date" type="date" value="${h(v.prochaine)}"><span class="hint">Ensuite, la date se répète toute seule selon la fréquence.</span></div>
+      <div class="fld"><label for="r-date">Prochaine date</label><input id="r-date" type="date" value="${h(v.prochaine)}"><span class="hint">Ensuite, la date se répète toute seule selon la fréquence. Le montant est déduit (ou ajouté) au compte ce jour-là.</span></div>
       <button class="btn pri full">${nouveau?"Ajouter":"Enregistrer"}</button>
-      ${nouveau?"":`<button type="button" class="btn ghost danger full" id="b-rsuppr" style="margin-top:10px">Supprimer ce mouvement</button>`}</form>`;
-  document.getElementById("retour").onclick=()=>formCompte(c);
+      ${nouveau?"":`<button type="button" class="btn ghost danger full" id="b-rsuppr" style="margin-top:10px">Supprimer</button>`}</form>`;
+  document.getElementById("retour").onclick=retour;
   const f=document.getElementById("f-reg"), err=document.getElementById("err");
-  f["r-type"].onchange=()=>{ document.getElementById("z-vers").hidden=f["r-type"].value!=="virement"; };
+  const maj=()=>{ const t=f["r-type"].value, src=F.comptes.find(x=>x.id===f["r-compte"].value)||c;
+    document.getElementById("l-compte").textContent=t==="revenu"?"Arrive sur le compte":t==="virement"?"Depuis le compte":"Prélevé sur le compte";
+    document.getElementById("l-mt").textContent=`Montant (${DEVISES[src.devise]})`;
+    document.getElementById("z-vers").hidden=t!=="virement"; document.getElementById("z-cat").hidden=t==="virement";
+    const autres=F.comptes.filter(x=>x.id!==src.id&&x.devise===src.devise), vs=f["r-vers"].value||v.versId;
+    f["r-vers"].innerHTML=autres.map(x=>`<option value="${x.id}" ${x.id===vs?"selected":""}>${h(x.nom)}</option>`).join("")||'<option value="">Aucun autre compte dans cette devise</option>';
+    const CATS=t==="revenu"?CATS_REV:CATS_DEP, cs=f["r-cat"].value||v.categorie; f["r-cat"].innerHTML=opt(CATS,CATS[cs]?cs:catDe({type:t,categorie:cs})); };
+  f["r-type"].onchange=maj; f["r-compte"].onchange=maj; maj();
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
-    const type=f["r-type"].value, mt=lireMontant(f["r-mt"].value), lib=f["r-lib"].value.trim().replace(/\s+/g," "), date=f["r-date"].value, vers=f["r-vers"].value;
-    const pb=!lib?"Donnez un libellé (ex : Salaire, Loyer).":isNaN(mt)||mt<=0?"Indiquez un montant (exemple : 1 250,40).":!/^\d{4}-\d{2}-\d{2}$/.test(date)?"Choisissez la prochaine date.":type==="virement"&&!vers?"Choisissez le compte qui reçoit le virement.":"";
+    const type=f["r-type"].value, mt=lireMontant(f["r-mt"].value), lib=f["r-lib"].value.trim().replace(/\s+/g," "), date=f["r-date"].value, vers=f["r-vers"].value, cid=f["r-compte"].value;
+    const pb=!lib?"Donnez un libellé (ex : Loyer, Salaire).":isNaN(mt)||mt<=0?"Indiquez un montant (exemple : 1 250,40).":!/^\d{4}-\d{2}-\d{2}$/.test(date)?"Choisissez la prochaine date.":type==="virement"&&!vers?"Choisissez le compte qui reçoit le virement.":"";
     if(pb){ err.textContent=pb; err.hidden=false; return; }
-    const x=r||{id:uid(),compteId:src.id,cree:new Date().toISOString()};
-    Object.assign(x,{type,libelle:lib,montant:r2(Math.abs(mt)),freq:f["r-freq"].value,prochaine:date,versId:type==="virement"?vers:""});
-    if(nouveau) F.reguliers.push(x); enregistrer(); appliquerReguliers(); toast(nouveau?"Mouvement régulier ajouté":"Mouvement enregistré"); formCompte(c); };
+    const x=r||{id:uid(),cree:new Date().toISOString()};
+    Object.assign(x,{type,compteId:cid,libelle:lib,montant:r2(Math.abs(mt)),freq:f["r-freq"].value,prochaine:date,versId:type==="virement"?vers:"",categorie:type==="virement"?"":f["r-cat"].value});
+    if(nouveau) F.reguliers.push(x); enregistrer(); appliquerReguliers(); toast(nouveau?"Ajouté":"Enregistré"); retour(); };
   if(!nouveau) document.getElementById("b-rsuppr").onclick=()=>{ if(!confirm(`Supprimer « ${r.libelle} » ?`)) return;
-    F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Mouvement supprimé"); formCompte(c); };
+    F.reguliers=F.reguliers.filter(x=>x!==r); enregistrer(); toast("Supprimé"); retour(); };
 }
-function ecranBudget(){ ecranBientot("budget","📊","Budget","Vous pourrez noter vos charges fixes et vos revenus pour connaître votre reste à vivre du mois."); }
 
 function ecranMembres(){
   barreQui(); onglets(null); window.scrollTo(0,0); const m=moi();
