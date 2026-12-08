@@ -94,7 +94,10 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .ic{width:36px;height:36px;border-radius:10px;background:var(--surface2);display:grid;place-items:center;font-size:18px;flex:none}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .neg{color:var(--bad)}
-button.solde{cursor:pointer}
+.carte-compte.ligne{display:flex;padding:14px 16px;margin-bottom:10px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface);cursor:pointer}
+.carte-compte.ligne:last-child{border-bottom:1px solid var(--line)}
+.proprio{display:flex;align-items:center;gap:6px;margin-top:4px;font-size:13px;color:var(--muted)}
+.avatar.xs{width:18px;height:18px;font-size:10px}
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:20;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion: no-preference){ .secoue{animation:secoue .35s} @keyframes secoue{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}} }
 </style>
@@ -288,11 +291,14 @@ function carteTotal(){
 // Les comptes s'affichent sur l'accueil
 function ecranComptes(){ ecranAccueil(); }
 function blocComptes(){
-  const groupes=["commun",...F.membres.map(m=>m.id)].map(p=>[p,F.comptes.filter(c=>(membre(c.proprio)?c.proprio:"commun")===p)]).filter(([,cs])=>cs.length);
+  // Un compte = une carte (classés : communs d'abord, puis par membre)
+  const ordre=c=>{ const p=membre(c.proprio)?c.proprio:"commun"; return p==="commun"?-1:F.membres.findIndex(m=>m.id===p); };
+  const cs=F.comptes.map((c,i)=>[c,i]).sort((a,b)=>ordre(a[0])-ordre(b[0])||a[1]-b[1]).map(x=>x[0]);
   return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin:22px 0 10px"><h2 style="margin:0">Mes comptes</h2><button class="btn pri" id="b-ajout">+ Ajouter</button></div>
-    ${groupes.map(([p,cs])=>{ const t=totaux(cs); return `<div class="card"><h2 style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="display:flex;align-items:center;gap:8px">${p==="commun"?"🏠 Comptes communs":`${avatar(membre(p),"sm")} ${h(membre(p).prenom)}`}</span><span class="hint" style="text-align:right">${Object.entries(t).map(([d,v])=>montant(v,d)).join(" · ")}</span></h2>
-      ${cs.map(c=>`<button class="ligne compte" data-c="${c.id}"><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span><div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}</div></div>
-        <b class="num${c.solde<0?" neg":""}">${montant(c.solde,c.devise)}</b><span class="hint" aria-hidden="true">›</span></button>`).join("")}</div>`; }).join("")}
+    ${cs.map(c=>{ const m=membre(c.proprio); return `<button class="card ligne compte carte-compte" data-c="${c.id}"><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+      <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
+        <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}</div></div>
+      <b class="num${c.solde<0?" neg":""}">${montant(c.solde,c.devise)}</b><span class="hint" aria-hidden="true">›</span></button>`; }).join("")}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
     <p class="hint" style="text-align:center">Touchez un compte pour changer son nom, sa banque ou son solde.</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
