@@ -144,6 +144,7 @@ details.cat>summary:focus-visible{outline:3px solid var(--accent)}
 details.cat .nb{display:inline-block;min-width:20px;padding:0 6px;margin-left:4px;border-radius:999px;background:var(--line);color:var(--muted);font-size:12px;text-align:center}
 .cat-d{display:flex;align-items:center;gap:10px}.chev{font-size:20px;color:var(--muted);transition:transform .15s}
 details.cat[open]>summary .chev{transform:rotate(90deg)}
+.cr-lignes{padding:10px 10px 4px}.cr-lignes .ligne-credit{background:var(--bg)}.cr-outils{display:flex;align-items:center;gap:8px;margin:0 0 8px}.cr-outils .btn{margin-left:auto}.cr-tot{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap}.cr-tot .s{font-size:12px}
 .ligne-credit{display:block;width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer;padding:12px 14px;margin-bottom:8px}div.ligne-credit{cursor:default}
 .lc-l1{display:flex;align-items:center;gap:10px}.lc-nom{flex:1;min-width:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lc-mens{white-space:nowrap}.lc-mens b{font-size:18px}
 .lc-l2{display:flex;justify-content:space-between;margin:2px 24px 0 0}.ligne-credit .prog{margin:8px 0 2px;height:6px}
@@ -429,18 +430,23 @@ function ecranCredits(garder){
         ${rg?`<div class="fleches"><button class="btn" data-mc="${r.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(r.libelle)}">▲</button><button class="btn" data-mc="${r.id}" data-d="1" ${k===liste.length-1?"disabled":""} aria-label="Descendre ${h(r.libelle)}">▼</button></div>`:`<span class="chev" aria-hidden="true">›</span>`}</div>
       <div class="lc-l2"><span class="s">Reste à payer</span><span class="s num" style="color:${reste===null?"var(--muted)":"var(--bad)"}">${reste===null?"à indiquer":montant(reste,c.devise)}</span></div>
       <div class="prog" role="img" aria-label="${pct??0} % remboursé"><i style="width:${pct??0}%"></i></div><div class="s">${pct===null?"Indiquez le reste à payer":`${pct} % remboursé${depuis?` depuis le ${dateTxt(dateDe(depuis))}`:""}`}</div></${tag}>`; };
-  const section=(titre,l,vide,id)=>`<div class="sec-titre"><div><h2>${titre}</h2>${l.length?`<span class="tot num">${montant(totM(l))} /mois${totR(l)?` · reste ${montant(totR(l))}`:""}</span>`:""}</div><div class="grow"></div>
-      ${l.length>1?`<button class="btn petit ${rangeCredits===id?"pri":""}" data-rg="${id}" aria-pressed="${rangeCredits===id}" aria-label="${rangeCredits===id?"Terminer le rangement":"Changer l'ordre"}">${rangeCredits===id?"✓ OK":"↕️"}</button>`:""}</div>
-    ${rangeCredits===id?'<p class="hint" style="margin:-4px 2px 10px">Utilisez ▲ ▼ pour ranger, puis touchez « ✓ OK ».</p>':""}
-    ${l.map(carte(rangeCredits===id?l:null)).join("")||`<div class="card"><p class="hint" style="margin:0">${vide}</p></div>`}`;
+  // Chaque groupe est un menu déroulant (comme dans Budget) ; l'appli se souvient de ceux qu'on ouvre
+  let ouverts=[]; try{ ouverts=JSON.parse(localStorage.getItem("bc_credits_ouverts")||"[]"); }catch(e){}
+  const section=(ic,nom,l,vide,id,classe="dep")=>{ const ouvert=ouverts.includes(id)||rangeCredits===id, nb=l.length;
+    return `<details class="card cat-carte ${classe}" data-k="${id}" ${ouvert?"open":""}><summary><span class="cat-ic" aria-hidden="true">${ic}</span><div class="mid"><b>${nom}</b><div class="s">${nb} ${id==="fin"?(nb>1?"remboursés":"remboursé"):"en cours"}</div></div>
+      <span class="cat-d">${id==="fin"?"":`<span class="cr-tot"><b class="num">${montant(totM(l))}<span class="s"> /mois</span></b>${totR(l)?`<span class="s num" style="color:var(--bad)">reste ${montant(totR(l))}</span>`:""}</span>`}<span class="chev" aria-hidden="true">›</span></span></summary>
+      <div class="cat-lignes cr-lignes">${nb>1&&id!=="fin"?`<div class="cr-outils">${rangeCredits===id?'<span class="hint">Utilisez ▲ ▼ pour ranger.</span>':""}<div class="grow"></div><button class="btn petit ${rangeCredits===id?"pri":""}" data-rg="${id}" aria-pressed="${rangeCredits===id}">${rangeCredits===id?"✓ OK":"↕️ Ranger"}</button></div>`:""}
+      ${l.map(carte(rangeCredits===id?l:null)).join("")||`<p class="hint" style="margin:10px 2px">${vide}</p>`}</div></details>`; };
   app.innerHTML=`<div class="barre-comptes" style="margin:0 0 14px"><h1 style="margin:0">Crédits</h1><div class="grow"></div><button class="btn pri petit" id="b-cr">+ Ajouter</button></div>
     <div class="card"><div class="bilan"><div><span class="s">Reste à payer</span><b class="num" style="color:var(--bad)">${montant(total)}</b></div>
       <div><span class="s">Mensualités</span><b class="num">${montant(mens)}<span class="s"> /mois</span></b></div></div>
       ${credits.length&&etales.length?`<div class="repart"><span>💳 Crédits <b class="num">${montant(totM(credits))}</b></span><span>📆 Paiements étalés <b class="num">${montant(totM(etales))}</b></span></div>`:""}
       <p class="hint" style="margin:8px 0 0">${inconnus?`${inconnus} sans reste à payer indiqué : touchez-${inconnus>1?"les":"le"} pour l'ajouter. `:""}Chaque mensualité prélevée fait baisser le reste à payer toute seule.${enCours.some(x=>x.c.devise!=="EUR")?" CHF convertis à environ 1,09 €.":""}</p></div>
-    ${section("💳 Crédits",credits,"Aucun crédit pour l'instant. Touchez « + Ajouter ».","cr")}
-    ${section("📆 Paiements étalés",etales,"Aucun paiement étalé. Ils s'ajoutent ici, ou depuis Dépenses avec « Payer en plusieurs fois ».","et")}
-    ${finis.length?`<div class="sec-titre"><div><h2>✅ Remboursés</h2></div></div>${finis.map(carte(null)).join("")}`:""}`;
+    <div style="height:6px"></div>
+    ${section("💳","Crédits",credits,"Aucun crédit pour l'instant. Touchez « + Ajouter ».","cr")}
+    ${section("📆","Paiements étalés",etales,"Aucun paiement étalé. Ils s'ajoutent ici, ou depuis Dépenses avec « Payer en plusieurs fois ».","et")}
+    ${finis.length?section("✅","Remboursés",finis,"","fin","rev"):""}`;
+  app.querySelectorAll("details.cat-carte").forEach(d=>d.ontoggle=()=>{ const k=d.dataset.k; ouverts=ouverts.filter(x=>x!==k); if(d.open) ouverts.push(k); else if(rangeCredits===k) rangeCredits=false; try{ localStorage.setItem("bc_credits_ouverts",JSON.stringify(ouverts)); }catch(e){} });
   const c0=()=>F.comptes.find(c=>c.type==="courant")||F.comptes[0];
   document.getElementById("b-cr").onclick=()=>c0()?formCredit(null):toast("Ajoutez d'abord un compte");
   app.querySelectorAll("[data-rg]").forEach(b=>b.onclick=()=>{ rangeCredits=rangeCredits===b.dataset.rg?false:b.dataset.rg; ecranCredits(true); });
