@@ -445,7 +445,6 @@ function formCredit(r){
   const nouveau=!r, et=!!r?.etale, c=F.comptes.find(x=>x.id===r?.compteId)||F.comptes.find(x=>x.type==="courant")||F.comptes[0], reste=r?resteCredit(r):null, auj=iso(aujourdhui());
   const num=v=>v==null||v===""||isNaN(v)?"":String((+v).toFixed(2)).replace(".",",");
   const genre=r&&estEtale(r)?"etale":"credit", proch=r?occurrences(r,plusMois(aujourdhui(),13))[0]:null;
-  const nbRestant=r&&genre==="etale"&&!et?(r.fin?occurrences(r,dateDe(r.fin)).length:reste?Math.ceil(reste/r.montant-1e-9):""):"";
   app.innerHTML=`<p><button class="btn ghost" id="retour" style="padding-left:0">‹ Crédits</button></p>
     <form class="card" id="f-cr" autocomplete="off" novalidate><h2>${nouveau?"➕ Ajouter":(genre==="etale"?"📆 ":"💳 ")+h(r.libelle)}</h2>
       ${et?`<p class="note" style="margin-top:-4px">Paiement étalé · ${montant(r.montant,c.devise)} · ${quand(r)} · ${h(c.nom)}</p>`:""}
@@ -460,8 +459,6 @@ function formCredit(r){
       <div class="fld" id="z-au"><label for="cr-au">Montant lu à la date du</label><input id="cr-au" type="date" value="${r?.credit?.au&&r.credit.au<=auj?h(r.credit.au):auj}" max="${auj}">
         <span class="hint">La date du relevé. Les mensualités prélevées <b>après</b> cette date sont retirées toutes seules.</span></div>
       ${et?"":`<h3 class="sous-titre">📅 Mensualités</h3>
-      <div id="z-nb"><div class="fld"><label for="cr-nb">Nombre de mensualités restantes</label><input id="cr-nb" inputmode="numeric" placeholder="Ex : 3" value="${nbRestant}">
-        <span class="hint">En comptant le prochain prélèvement. Ensuite, plus rien n'est prélevé.</span></div></div>
       <div class="row2"><div class="fld" style="flex:1"><label for="cr-mt">Mensualité</label><input id="cr-mt" inputmode="decimal" placeholder="0,00" value="${nouveau?"":num(r.montant)}"></div>
         <div class="fld" style="flex:1"><label for="cr-date">Prochain prélèvement</label><input id="cr-date" type="date" value="${nouveau?"":h(proch?iso(proch):r.prochaine)}"></div></div>
       <p class="hint" id="cr-mt-txt" style="margin:-6px 0 12px"></p>`}
@@ -473,37 +470,34 @@ function formCredit(r){
   const f=document.getElementById("f-cr"), err=document.getElementById("err"), pb=t=>{ err.textContent=t; err.hidden=false; err.scrollIntoView({block:"center"}); };
   const g=()=>et?"etale":f.querySelector("[name=cr-genre]:checked").value;
   // Étalé : mensualité = reste ÷ nombre (sauf si on la tape à la main)
+  const calcNb=()=>{ const v=lireMontant(f["cr-reste"].value), mt=lireMontant(f["cr-mt"].value), d=f["cr-date"].value, au=f["cr-au"].value;
+    if(!(v>0&&mt>0&&/^\d{4}-\d{2}-\d{2}$/.test(d))) return null;
+    const k=au&&au<auj?echeancesEntre({prochaine:d,freq:"mois"},dateDe(au),aujourdhui()):0, resteAuj=r2(v-k*mt);
+    return {k,resteAuj,n:resteAuj>0.004?Math.ceil(resteAuj/mt-1e-9):0,d}; };
   const maj=()=>{ if(et) return; const e=g()==="etale", cc=F.comptes.find(x=>x.id===f["cr-cpt"].value)||c;
-    f.querySelector("#cr-genre-txt").textContent=e?"Un achat payé en plusieurs fois (Etalis, 4 fois sans frais…) : la mensualité se calcule toute seule.":"Un prêt (Cetelem, Cofidis, crédit renouvelable…) : le reste à payer baisse à chaque mensualité.";
+    f.querySelector("#cr-genre-txt").textContent=e?"Un achat payé en plusieurs fois (Etalis, 4 fois sans frais…) : le nombre de mensualités se calcule tout seul.":"Un prêt (Cetelem, Cofidis, crédit renouvelable…) : le reste à payer baisse à chaque mensualité.";
     f.querySelector("#l-lib").textContent=e?"Nom de l'achat":"Nom du crédit"; f["cr-lib"].placeholder=e?"Ex : Etalis canapé, Alma…":"Ex : Cetelem meubles, Cofidis…";
-    f.querySelector("#z-nb").hidden=!e;
     f.querySelector("#cr-reste-txt").textContent=e?"Ce qu'il reste à payer sur cet achat (frais compris).":"Le « capital restant dû » ou « montant restant à rembourser » de votre relevé ou de l'espace client.";
     f.querySelector("#l-total").textContent=e?"Prix total à payer (facultatif)":"Montant emprunté au départ (facultatif)";
     if(nouveau) f.querySelector("#b-crok").textContent=e?"Ajouter le paiement étalé":"Ajouter le crédit";
-    const n=parseInt(f["cr-nb"].value,10), v=lireMontant(f["cr-reste"].value), d=f["cr-date"].value, man=f.dataset.mtManuel==="1", txt=f.querySelector("#cr-mt-txt");
-    if(!e){ txt.textContent="Chaque mois à cette date, la mensualité est retirée du compte et du reste à payer."; return; }
-    // mensualités déjà prélevées entre la date du relevé et aujourd'hui : elles faisaient encore partie du reste lu
-    const au=f["cr-au"].value, k=d&&au&&au<auj?echeancesEntre({prochaine:d,freq:"mois"},dateDe(au),aujourdhui()):0;
-    if(!man&&n>0&&v>0) f["cr-mt"].value=num(Math.ceil(v/(n+k)*100)/100);
-    const mt=lireMontant(f["cr-mt"].value);
-    txt.innerHTML=n>0&&v>0&&mt>0?`${man?"Mensualité tapée à la main":`Calculée : ${montant(v,cc.devise)} ÷ ${n+k}${k?` (${k} déjà prélevée${k>1?"s":""} depuis le ${dateTxt(dateDe(au))} + ${n} à venir)`:""}`}${d?` · dernière le ${dateTxt(plusMois(dateDe(d),n-1))}`:""}.${man?` <button type="button" class="btn ghost petit" id="b-recalc-cr" style="padding:2px 6px">↺ Recalculer</button>`:""}`
-      :"Indiquez le reste à payer et le nombre de mensualités : la mensualité se calcule toute seule.";
-    const br=f.querySelector("#b-recalc-cr"); if(br) br.onclick=()=>{ f.dataset.mtManuel=""; maj(); }; };
-  if(!et){ if(genre==="etale"&&!nouveau&&nbRestant&&reste&&Math.abs(Math.ceil(reste/nbRestant*100)/100-r.montant)>0.009) f.dataset.mtManuel="1";
-    f.querySelectorAll("[name=cr-genre]").forEach(x=>x.onchange=maj);
-    ["cr-nb","cr-reste"].forEach(id=>f[id].addEventListener("input",()=>{ f.dataset.mtManuel=""; maj(); }));
-    f["cr-mt"].addEventListener("input",()=>{ if(g()==="etale"){ f.dataset.mtManuel="1"; maj(); } });
-    f["cr-cpt"].addEventListener("change",maj); f["cr-date"].addEventListener("change",maj); f["cr-au"].addEventListener("change",()=>{ f.dataset.mtManuel=""; maj(); }); maj(); }
+    const txt=f.querySelector("#cr-mt-txt"), x=calcNb();
+    if(!x){ txt.textContent="Chaque mois à cette date, la mensualité est retirée du compte et du reste à payer."; return; }
+    if(x.n<=0){ txt.innerHTML=`<span style="color:var(--bad)">Avec les mensualités déjà prélevées depuis le relevé, il ne reste plus rien à payer.</span>`; return; }
+    const fin=plusMois(dateDe(x.d),x.n-1);
+    txt.innerHTML=`Encore <b>${x.n} mensualité${x.n>1?"s":""}</b>${x.k?` (reste aujourd'hui : ${montant(x.resteAuj,cc.devise)})`:""} · ${e?"dernière":"fin estimée"} le <b>${dateTxt(fin)}</b>.${e?" Ensuite, plus rien n'est prélevé.":""}`; };
+  if(!et){ f.querySelectorAll("[name=cr-genre]").forEach(x=>x.onchange=maj);
+    ["cr-reste","cr-mt"].forEach(id=>f[id].addEventListener("input",maj));
+    ["cr-cpt","cr-date","cr-au"].forEach(id=>f[id].addEventListener("change",maj)); maj(); }
   f.onsubmit=e=>{ e.preventDefault(); err.hidden=true;
     const genreNv=g(), vTxt=f["cr-reste"].value.trim(), v=lireMontant(vTxt), t=f["cr-total"].value.trim()?lireMontant(f["cr-total"].value):0;
     const au=f["cr-au"].value||auj;
     let lib, mt, date, cid, n=0;
-    if(!et){ lib=f["cr-lib"].value.trim().replace(/\s+/g," "); mt=lireMontant(f["cr-mt"].value); date=f["cr-date"].value; cid=f["cr-cpt"].value; n=parseInt(f["cr-nb"].value,10);
+    if(!et){ lib=f["cr-lib"].value.trim().replace(/\s+/g," "); mt=lireMontant(f["cr-mt"].value); date=f["cr-date"].value; cid=f["cr-cpt"].value;
       if(!lib) return pb(genreNv==="etale"?"Donnez un nom (ex : Etalis canapé).":"Donnez un nom au crédit (ex : Cetelem, Cofidis).");
       if(!vTxt||isNaN(v)||v<0||(nouveau&&v<=0)) return pb("Indiquez le reste à payer (exemple : 3 000,00).");
-      if(genreNv==="etale"&&!(n>0&&n<=600)) return pb("Indiquez le nombre de mensualités restantes (exemple : 3).");
       if(isNaN(mt)||mt<=0) return pb("Indiquez la mensualité (exemple : 128,83).");
-      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return pb("Choisissez la date du prochain prélèvement."); }
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return pb("Choisissez la date du prochain prélèvement.");
+      if(genreNv==="etale"){ n=calcNb()?.n||0; if(n<=0) return pb("Il ne reste plus rien à payer avec ces montants : vérifiez le reste à payer et sa date."); if(n>600) return pb("La mensualité est trop petite par rapport au reste à payer."); } }
     else if(vTxt&&(isNaN(v)||v<0)) return pb("Le reste à payer n'est pas valide.");
     if(au>auj) return pb("La date du reste à payer ne peut pas être dans le futur.");
     if(isNaN(t)||t<0||(t>0&&vTxt&&t<v-0.005)) return pb(`${genreNv==="etale"?"Le prix total":"Le montant emprunté"} doit être plus grand que le reste à payer (ou laissez-le vide).`);
