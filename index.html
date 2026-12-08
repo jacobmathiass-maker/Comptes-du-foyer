@@ -954,7 +954,8 @@ function carteTotal(){
   return `<div class="card solde ${aucun?"":"niv-"+niveau(t[devs[0]])}"><div class="hint">${hz==="0"?"Argent disponible dans le foyer":`Prévu le ${dateTxt(lim)} (${HORIZONS.find(x=>x[0]===hz)[1].toLowerCase()})`}</div>
     <div class="gros">${aucun?"— €":montant(t[devs[0]],devs[0])}</div>
     ${!aucun&&devs.length>1?`<div style="font-weight:700;margin:-4px 0 6px">${devs.slice(1).map(d=>"+ "+montant(t[d],d)).join(" · ")}</div>`:""}
-    <p class="note" style="margin:0">${aucun?"Indiquez le solde de vos comptes pour le voir ici.":hz==="0"?`Sur ${F.comptes.length} compte${F.comptes.length>1?"s":""}`:
+    <p class="note" style="margin:0">${aucun?"Indiquez le solde de vos comptes pour le voir ici.":hz==="0"?(()=>{ const d=devs[0], s=f=>r2(F.comptes.filter(c=>c.devise===d&&f(c)).reduce((a,c)=>a+pr.solde[c.id],0)), ep=F.comptes.some(c=>c.devise===d&&estEpargne(c));
+        return ep?`Comptes courants ${montant(s(c=>!estEpargne(c)),d)} · mis de côté ${montant(s(estEpargne),d)}`:`Sur ${F.comptes.length} compte${F.comptes.length>1?"s":""}`; })():
       Math.abs(ecart)<0.005?(F.reguliers.length?"Pareil qu'aujourd'hui.":"Ajoutez vos mouvements réguliers (salaire, loyer, épargne…) en touchant un compte."):`${ecart>0?"+":""}${montant(ecart,devs[0])} par rapport à aujourd'hui (${montant(t0[devs[0]],devs[0])})`}</p></div>`;
 }
 /* ---------- Prévisions : soldes dans 15 jours, 1 mois… 1 an ----------
@@ -1036,11 +1037,18 @@ function blocComptes(){
       ${F.comptes.length>1?`<button class="btn petit ${rg?"pri":""}" id="b-ranger" aria-pressed="${rg}" aria-label="${rg?"Terminer le rangement":"Changer l'ordre des comptes"}">${rg?"✓ OK":"↕️"}</button>`:""}
       ${rg?"":`<button class="btn pri petit" id="b-ajout" aria-label="Ajouter un compte">+ Compte</button>`}</div>
     <div class="legende" aria-hidden="true"><span><i style="background:var(--accent)"></i>${SEUIL_BAS} € et plus</span><span><i style="background:var(--warn)"></i>moins de ${SEUIL_BAS} €</span><span><i style="background:var(--bad)"></i>négatif</span></div>
-    ${cs.map(c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+    ${(()=>{ const carte=c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
       <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
         <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}${nbR?` · 🔁 ${nbR}`:""}</div>
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
-      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div>${rg?`<div class="fleches"><button class="btn" data-m="${c.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(c.nom)}">▲</button><button class="btn" data-m="${c.id}" data-d="1" ${k===cs.length-1?"disabled":""} aria-label="Descendre ${h(c.nom)}">▼</button></div>`:`<span class="hint" aria-hidden="true">›</span>`}</${rg?"div":"button"}>`; }).join("")}
+      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div>${rg?`<div class="fleches"><button class="btn" data-m="${c.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(c.nom)}">▲</button><button class="btn" data-m="${c.id}" data-d="1" ${k===cs.length-1?"disabled":""} aria-label="Descendre ${h(c.nom)}">▼</button></div>`:`<span class="hint" aria-hidden="true">›</span>`}</${rg?"div":"button"}>`; };
+      // Hors rangement : comptes courants / communs, leur total, puis les livrets et le total mis de côté
+      const ep=cs.filter(estEpargne), co=cs.filter(c=>!estEpargne(c));
+      if(rg||!ep.length||!co.length) return cs.map(carte).join("");
+      const tot=l=>{ const t={}; l.forEach(c=>t[c.devise]=r2((t[c.devise]||0)+pr.solde[c.id])); return Object.keys(t).sort((a,b)=>a==="EUR"?-1:b==="EUR"?1:0).map(d=>montant(t[d],d)).join(" + "); };
+      const ligneTot=(ic,txt,l,col)=>`<div class="total-groupe" style="display:flex;align-items:center;gap:10px;margin:4px 2px 18px;padding:12px 14px;border-radius:14px;background:var(--surface2);border:1px dashed var(--line)"><span aria-hidden="true">${ic}</span><b style="flex:1">${txt}</b><b class="num" style="color:${col}">${tot(l)}</b></div>`;
+      return co.map(carte).join("")+ligneTot("💳",`Total comptes courants${co.length>1?` (${co.length})`:""}`,co,"var(--text)")
+        +ep.map(carte).join("")+ligneTot("🐷",`Total mis de côté${ep.length>1?` (${ep.length})`:""}`,ep,"var(--accent)"); })()}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
     <p class="hint" style="text-align:center">${rg?"Utilisez ▲ ▼ pour ranger vos comptes, puis touchez « ✓ OK ».":"Touchez un compte pour voir son historique."}</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
