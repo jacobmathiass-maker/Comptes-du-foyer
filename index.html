@@ -106,6 +106,11 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .carte-compte.niv-ok{border-left:5px solid var(--accent)} .carte-compte.niv-bas{border-left:5px solid var(--warn)} .carte-compte.niv-neg{border-left:5px solid var(--bad)}
 .solde.niv-bas{background:var(--warn);border-color:var(--warn)} .solde.niv-neg{background:var(--bad);border-color:var(--bad)}
 .legende{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:-2px 0 10px}
+@keyframes clignote{50%{opacity:.25}}
+@keyframes lueur-dec{50%{box-shadow:0 0 0 2px var(--bad),0 0 14px color-mix(in srgb,var(--bad) 55%,transparent)}}
+.alerte-dec{color:var(--bad);font-weight:800;font-size:12px;margin-top:3px;max-width:110px;margin-left:auto;animation:clignote 1.2s ease-in-out infinite}
+.carte-compte.carte-dec{animation:lueur-dec 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.alerte-dec,.carte-compte.carte-dec{animation:none}.carte-compte.carte-dec{box-shadow:0 0 0 2px var(--bad)}}
 .titre-comptes{display:flex;align-items:center;justify-content:space-between;gap:6px 8px;flex-wrap:wrap;margin:-8px 0 12px}.titre-comptes .legende{margin:0;justify-content:flex-start;gap:8px;font-size:11px;white-space:nowrap}.titre-comptes h2{font-size:17px}.titre-comptes .legende i{width:8px;height:8px;margin-right:4px}
 .legende i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
 .carte-compte-detail{border-left:5px solid var(--line)} .carte-compte-detail.niv-ok{border-left-color:var(--accent)} .carte-compte-detail.niv-bas{border-left-color:var(--warn)} .carte-compte-detail.niv-neg{border-left-color:var(--bad)}
@@ -1018,15 +1023,15 @@ function appliquerReguliers(){
 }
 // Solde prévu de chaque compte à la date limite, et son point le plus bas en chemin
 function projection(limite=dateHorizon()){
-  const solde={}, bas={}; F.comptes.forEach(c=>{ solde[c.id]=c.solde; bas[c.id]={v:c.solde,date:null}; });
+  const solde={}, bas={}, neg={}; F.comptes.forEach(c=>{ solde[c.id]=c.solde; bas[c.id]={v:c.solde,date:null}; });
   const evts=[];
   F.reguliers.forEach(r=>{ if(!solde.hasOwnProperty(r.compteId)) return;
     occurrences(r,limite).forEach(d=>{
       if(r.type==="revenu") evts.push([d,r.compteId,r.montant]);
       else { evts.push([d,r.compteId,-r.montant]); if(r.type==="virement"&&solde.hasOwnProperty(r.versId)) evts.push([d,r.versId,r.montant]); } }); });
   evts.sort((a,b)=>a[0]-b[0]||a[2]-b[2]);
-  for(const [d,id,m] of evts){ solde[id]=r2(solde[id]+m); if(solde[id]<bas[id].v) bas[id]={v:solde[id],date:d}; }
-  return {solde,bas};
+  for(const [d,id,m] of evts){ solde[id]=r2(solde[id]+m); if(solde[id]<bas[id].v) bas[id]={v:solde[id],date:d}; if(solde[id]<0&&!neg[id]) neg[id]={date:d,v:solde[id]}; }
+  return {solde,bas,neg}; // neg : premier jour où le compte passe sous zéro
 }
 // Code couleur des soldes : vert à partir de 200, orange en dessous, rouge si négatif
 const SEUIL_BAS=200;
@@ -1056,12 +1061,17 @@ const titreComptes=()=>`<div class="titre-comptes"><h2 style="margin:0">Mes comp
 function blocComptes(){
   // Un compte = une carte (classés : communs d'abord, puis par membre)
   const cs=comptesTries(), rg=rangement;
-  const hz=horizon(), pr=projection(dateHorizon(hz));
-  return `    ${(()=>{ const carte=c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
+  const hz=horizon(), pr=projection(dateHorizon(hz)), alerte=projection(plusMois(aujourdhui(),3)); // alerte découvert : on regarde 3 mois devant
+  const txtDec=c=>{ if(estEpargne(c)||!c.soldeDate) return "";
+    if(c.solde<0) return `<div class="alerte-dec">⚠️ À découvert</div>`;
+    const n=alerte.neg[c.id]; if(!n) return "";
+    const j=Math.round((n.date-aujourdhui())/864e5);
+    return `<div class="alerte-dec" title="${montant(n.v,c.devise)} le ${dateTxt(n.date)}">⚠️ Découvert ${j<=0?"aujourd'hui":j===1?"demain":`dans ${j} jours`}</div>`; };
+  return `    ${(()=>{ const carte=c=>{ const m=membre(c.proprio), v=pr.solde[c.id], b=pr.bas[c.id], nbR=F.reguliers.filter(r=>r.compteId===c.id||r.versId===c.id).length; const k=cs.indexOf(c); return `<${rg?"div":"button"} class="card ligne compte carte-compte ${rg?"range":""} ${txtDec(c)?"carte-dec":""} ${c.soldeDate||nbR?"niv-"+niveau(v):""}" ${rg?"":`data-c="${c.id}"`}><span class="ic" aria-hidden="true">${TYPES[c.type]?.[0]||"📁"}</span>
       <div class="mid"><b>${h(c.nom)}</b><div class="s">${[c.banque&&h(c.banque),TYPES[c.type]?.[1]].filter(Boolean).join(" · ")}</div>
         <div class="proprio">${m?`${avatar(m,"xs")} ${h(m.prenom)}`:"🏠 Commun"}${c.soldeDate?"":' · <span style="color:var(--bad)">solde à indiquer</span>'}${nbR?` · 🔁 ${nbR}`:""}</div>
         ${hz!=="0"&&b.date&&b.v<0?`<div class="s" style="color:var(--bad)">⚠️ passe à ${montant(b.v,c.devise)} le ${dateTxt(b.date)}</div>`:""}</div>
-      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}</div>${rg?`<div class="fleches"><button class="btn" data-m="${c.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(c.nom)}">▲</button><button class="btn" data-m="${c.id}" data-d="1" ${k===cs.length-1?"disabled":""} aria-label="Descendre ${h(c.nom)}">▼</button></div>`:`<span class="hint" aria-hidden="true">›</span>`}</${rg?"div":"button"}>`; };
+      <div style="text-align:right"><b class="num ${c.soldeDate||nbR?niveau(v):""}">${montant(v,c.devise)}</b>${hz!=="0"&&Math.abs(v-c.solde)>0.004?`<div class="s num">auj. ${montant(c.solde,c.devise)}</div>`:""}${txtDec(c)}</div>${rg?`<div class="fleches"><button class="btn" data-m="${c.id}" data-d="-1" ${k===0?"disabled":""} aria-label="Monter ${h(c.nom)}">▲</button><button class="btn" data-m="${c.id}" data-d="1" ${k===cs.length-1?"disabled":""} aria-label="Descendre ${h(c.nom)}">▼</button></div>`:`<span class="hint" aria-hidden="true">›</span>`}</${rg?"div":"button"}>`; };
       // Hors rangement : comptes courants / communs, leur total, puis les livrets et le total mis de côté
       const ep=cs.filter(estEpargne), co=cs.filter(c=>!estEpargne(c));
       if(rg||!carteSeparee()) return cs.map(carte).join("");
