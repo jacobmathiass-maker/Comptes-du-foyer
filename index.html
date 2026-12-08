@@ -366,16 +366,19 @@ function prochaineDuJour(j){ const a=aujourdhui(); for(let k=0;k<2;k++){ const d
 function quand(r){ if(r.etale&&r.fin){ const n=occurrences(r,dateDe(r.fin)).length; return `le ${dateDe(r.prochaine).getDate()} du mois · encore ${n} fois, jusqu'au ${dateTxt(dateDe(r.fin))}`; } if(r.freq==="mois") return `le ${dateDe(r.prochaine).getDate()} du mois`; const p=occurrences(r,plusMois(aujourdhui(),13))[0]; return FREQS[r.freq].toLowerCase()+(p?` · prochain le ${dateTxt(p)}`:""); }
 /* ---------- Dépenses : périodes du détail (aujourd'hui, 7 jours, mois dernier, 3 mois) ---------- */
 const PERIODES_Q=[["jour","Aujourd'hui"],["7j","7 derniers jours"],["mois","Ce mois-ci"]];
-// Les mois passés, avec l'année (« Novembre 2026 »…), au moins 24 mois en arrière ou jusqu'à la plus ancienne dépense
-function moisPassesQ(){ const auj=aujourdhui(), dates=F.operations.filter(estJour).map(o=>new Date(o.date)), plusVieux=dates.length?new Date(Math.min(...dates)):auj;
-  const res=[]; for(let k=1;k<=240;k++){ const d=new Date(auj.getFullYear(),auj.getMonth()-k,1); if(k>24&&d<new Date(plusVieux.getFullYear(),plusVieux.getMonth(),1)) break;
-    const t=d.toLocaleDateString("fr-FR",{month:"long",year:"numeric"}); res.push([`m:${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`,t.charAt(0).toUpperCase()+t.slice(1)]); }
-  return res; }
+const MOIS_FR=["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+const ANNEE_MIN_Q=2026; // on ne remonte pas avant 2026
+const cleMoisQ=(a,m)=>`m:${a}-${String(m+1).padStart(2,"0")}`;
 function optionsQ(sel){ return PERIODES_Q.map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${t}</option>`).join("")
-  +`<optgroup label="Mois précédents">${moisPassesQ().map(([k,t])=>`<option value="${k}" ${k===sel?"selected":""}>${t}</option>`).join("")}</optgroup>`; }
+  +`<option value="autre" ${sel.startsWith("m:")?"selected":""}>Choisir un mois…</option>`; }
+// Deux menus : le mois et l'année (de 2026 à l'année en cours)
+function choixMoisQ(sel){ if(!sel.startsWith("m:")) return "";
+  const [a,m]=sel.slice(2).split("-").map(Number), an=aujourdhui().getFullYear(), ans=[]; for(let y=Math.max(an,ANNEE_MIN_Q);y>=ANNEE_MIN_Q;y--) ans.push(y);
+  return `<div style="display:flex;gap:8px;margin:0 0 8px"><label class="sr" for="q-m">Mois</label><select id="q-m" class="mini" style="flex:1;max-width:none">${MOIS_FR.map((t,k)=>`<option value="${k}" ${k===m-1?"selected":""}>${t}</option>`).join("")}</select>
+    <label class="sr" for="q-a">Année</label><select id="q-a" class="mini" style="width:auto;max-width:none;padding-right:30px">${ans.map(y=>`<option ${y===a?"selected":""}>${y}</option>`).join("")}</select></div>`; }
 function periodeQ(){ try{ let v=localStorage.getItem("bc_periode_quot");
     if(v==="moisp"){ const d=aujourdhui(); d.setDate(1); d.setMonth(d.getMonth()-1); v=`m:${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`; }
-    return PERIODES_Q.some(x=>x[0]===v)||/^m:\d{4}-\d{2}$/.test(v||"")?v:"7j"; }catch(e){ return "7j"; } }
+    return PERIODES_Q.some(x=>x[0]===v)||(/^m:\d{4}-\d{2}$/.test(v||"")&&+v.slice(2,6)>=ANNEE_MIN_Q)?v:"7j"; }catch(e){ return "7j"; } }
 function bornesQ(p){ const auj=aujourdhui(), fin=new Date(auj); fin.setDate(fin.getDate()+1); // fin exclue (demain 0 h)
   if(p==="7j"){ const d=new Date(auj); d.setDate(d.getDate()-6); return {debut:d,fin,txt:`du ${dateTxt(d)} à aujourd'hui`,div:7,unite:"jour"}; }
   if(p==="mois"){ const d=new Date(auj.getFullYear(),auj.getMonth(),1); return {debut:d,fin,txt:`du ${dateTxt(d)} à aujourd'hui`,div:0}; }
@@ -871,10 +874,13 @@ function ecranDepenses(){
       <button class="btn pri full">Ajouter la dépense</button></form>
     <div class="card"><div class="barre-comptes" style="margin:0 0 6px"><h2 style="margin:0">🧾 Détail</h2><div class="grow"></div>
         <label class="sr" for="q-per">Période</label><select id="q-per" class="mini" style="width:auto;max-width:none;padding-right:30px">${optionsQ(periodeQ())}</select></div>
-      <div id="d-liste">${listeDetail(periodeQ())}</div></div>`;
+      <div id="q-choix">${choixMoisQ(periodeQ())}</div><div id="d-liste">${listeDetail(periodeQ())}</div></div>`;
   lierFormDep(document.getElementById("f-dep"),null,auj,(type,mt,c,d,n,res)=>{ toast(n?(res?.tout?`Paiement en ${n} fois · 1er prélèvement le ${dateTxt(res.p1)}`:`Payé en ${n} fois · 1re échéance déduite · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`):`${type==="rentree"?"+":"−"}${montant(mt,c.devise)} · il reste ${montant(c.solde,c.devise)} sur ${c.nom}`); ecranDepenses(); });
   const lier=()=>app.querySelectorAll("[data-o]").forEach(b=>b.onclick=()=>formDepense(F.operations.find(o=>o.id===b.dataset.o)));
-  document.getElementById("q-per").onchange=e=>{ try{ localStorage.setItem("bc_periode_quot",e.target.value); }catch(_){} document.getElementById("d-liste").innerHTML=listeDetail(e.target.value); lier(); };
+  const choisir=v=>{ try{ localStorage.setItem("bc_periode_quot",v); }catch(_){} document.getElementById("q-choix").innerHTML=choixMoisQ(v); document.getElementById("d-liste").innerHTML=listeDetail(v); lier(); lierMois(); };
+  const lierMois=()=>{ const qm=document.getElementById("q-m"), qa=document.getElementById("q-a"); if(!qm) return; qm.onchange=qa.onchange=()=>choisir(cleMoisQ(+qa.value,+qm.value)); };
+  document.getElementById("q-per").onchange=e=>{ let v=e.target.value; if(v==="autre"){ const d=aujourdhui(); d.setDate(1); d.setMonth(d.getMonth()-1); v=d.getFullYear()<ANNEE_MIN_Q?cleMoisQ(ANNEE_MIN_Q,0):cleMoisQ(d.getFullYear(),d.getMonth()); } choisir(v); };
+  lierMois();
   lier();
 }
 // Lignes de dépenses et d'entrées d'une période, par jour, avec le total
