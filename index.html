@@ -336,7 +336,7 @@ function ecranAccueil(){
   const nb=etapes.filter(e=>e.fait).length, toutFait=nb===etapes.length;
   app.innerHTML=`<div class="bonjour"><div><p class="hint" style="margin:0">${h(date.charAt(0).toUpperCase()+date.slice(1))}</p><h1>Bonjour ${h(m.prenom)} 👋</h1>
       <p class="note" style="margin:0">${h(F.nom)} · ${F.membres.length} membre${plusieurs?"s":""}</p></div><img src="icone-192.png" alt=""></div>
-    ${carteSeparee()?"":carteTotal()}
+    ${carteSeparee()?carteTotal(F.comptes.filter(c=>!estEpargne(c)),true):carteTotal()}
     ${toutFait?"":`<div class="card"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Pour bien démarrer <span class="hint">${nb}/${etapes.length}</span></h2>
       <div class="progres" role="progressbar" aria-valuemin="0" aria-valuemax="${etapes.length}" aria-valuenow="${nb}" aria-label="Étapes terminées"><i style="width:${nb/etapes.length*100}%"></i></div>
       ${etapes.map(e=>`<div class="ligne etape${e.fait?" fait":""}"><span class="coche" aria-hidden="true">${e.fait?"✓":""}</span><div class="mid"><b>${e.titre}</b>${e.fait?'<span class="sr"> (fait)</span>':""}<div class="s">${e.detail}</div>${e.action?`<div style="margin-top:8px">${e.action}</div>`:""}</div></div>`).join("")}
@@ -950,6 +950,12 @@ function totaux(cs=F.comptes){ const t={}; cs.forEach(c=>t[c.devise]=r2((t[c.dev
 const comptesPrets=()=>F.comptes.some(c=>c.soldeDate)||F.comptes.length>1;
 // Quand il y a des comptes courants ET des livrets, la grande carte se place entre les deux et ne compte que les comptes courants
 const carteSeparee=()=>F.comptes.some(estEpargne)&&F.comptes.some(c=>!estEpargne(c));
+// Carte du total de l'épargne (livrets…), placée entre les comptes courants et les livrets
+function carteEpargne(ep,pr){
+  const t={}; ep.forEach(c=>t[c.devise]=r2((t[c.devise]||0)+pr.solde[c.id])); const devs=Object.keys(t).sort((a,b)=>a==="EUR"?-1:b==="EUR"?1:0);
+  return `<div class="card solde niv-ok" style="margin:6px 0 18px"><div class="hint">🐷 Épargne et livrets (à part)</div>
+    <div class="gros">${montant(t[devs[0]],devs[0])}</div>${devs.length>1?`<div style="font-weight:700;margin:-4px 0 6px">${devs.slice(1).map(d=>"+ "+montant(t[d],d)).join(" · ")}</div>`:""}
+    <p class="note" style="margin:0">Sur ${ep.length} compte${ep.length>1?"s":""} épargne</p></div>`; }
 function carteTotal(cs=F.comptes,ep=null){
   const hz=horizon(), lim=dateHorizon(hz), pr=projection(lim);
   const t={}; cs.forEach(c=>t[c.devise]=r2((t[c.devise]||0)+pr.solde[c.id]));
@@ -958,7 +964,7 @@ function carteTotal(cs=F.comptes,ep=null){
   return `<div class="card solde ${aucun?"":"niv-"+niveau(t[devs[0]])}"><div class="hint">${hz==="0"?(ep?"Argent disponible sur les comptes":"Argent disponible dans le foyer"):`Prévu le ${dateTxt(lim)} (${HORIZONS.find(x=>x[0]===hz)[1].toLowerCase()})`}</div>
     <div class="gros">${aucun?"— €":montant(t[devs[0]],devs[0])}</div>
     ${!aucun&&devs.length>1?`<div style="font-weight:700;margin:-4px 0 6px">${devs.slice(1).map(d=>"+ "+montant(t[d],d)).join(" · ")}</div>`:""}
-    <p class="note" style="margin:0">${aucun?"Indiquez le solde de vos comptes pour le voir ici.":hz==="0"?(ep?`🐷 Épargne et livrets (à part) : ${montant(r2(ep.filter(c=>c.devise===devs[0]).reduce((a,c)=>a+pr.solde[c.id],0)),devs[0])}`:`Sur ${cs.length} compte${cs.length>1?"s":""}`):
+    <p class="note" style="margin:0">${aucun?"Indiquez le solde de vos comptes pour le voir ici.":hz==="0"?`Sur ${cs.length} compte${cs.length>1?"s":""}${ep?" courant"+(cs.length>1?"s":""):""}`:
       Math.abs(ecart)<0.005?(F.reguliers.length?"Pareil qu'aujourd'hui.":"Ajoutez vos mouvements réguliers (salaire, loyer, épargne…) en touchant un compte."):`${ecart>0?"+":""}${montant(ecart,devs[0])} par rapport à aujourd'hui (${montant(t0[devs[0]],devs[0])})`}</p></div>`;
 }
 /* ---------- Prévisions : soldes dans 15 jours, 1 mois… 1 an ----------
@@ -1048,7 +1054,7 @@ function blocComptes(){
       // Hors rangement : comptes courants / communs, leur total, puis les livrets et le total mis de côté
       const ep=cs.filter(estEpargne), co=cs.filter(c=>!estEpargne(c));
       if(rg||!carteSeparee()) return cs.map(carte).join("");
-      return co.map(carte).join("")+`<div style="margin:6px 0 18px">${carteTotal(co,ep)}</div>`+ep.map(carte).join(""); })()}
+      return co.map(carte).join("")+carteEpargne(ep,pr)+ep.map(carte).join(""); })()}
     ${F.comptes.length?"":`<div class="card" style="text-align:center"><p class="note" style="margin:0">Aucun compte pour l'instant. Touchez « + Ajouter ».</p></div>`}
     <p class="hint" style="text-align:center">${rg?"Utilisez ▲ ▼ pour ranger vos comptes, puis touchez « ✓ OK ».":"Touchez un compte pour voir son historique."}</p>
     <p style="text-align:center"><button class="btn ghost" id="b-import">📥 Importer des comptes depuis un fichier</button><input type="file" id="i-import" accept=".json,application/json" hidden></p>`;
