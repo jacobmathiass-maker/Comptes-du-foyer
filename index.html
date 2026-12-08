@@ -116,6 +116,7 @@ body.avec-onglets .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
 .cal-j{aspect-ratio:1/1.05;border:1px solid var(--line);background:var(--surface2);border-radius:10px;padding:3px 0 0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;color:var(--text);font:inherit;font-size:14px;font-weight:600;cursor:pointer;min-height:40px}
 .cal-j.passe{opacity:.55}.cal-j.auj{border:2px solid var(--accent)}.cal-j.sel{background:var(--surface);box-shadow:0 0 0 2px var(--text)}
 .cal-j.dec{background:color-mix(in srgb,var(--bad) 22%,var(--surface2));border-color:var(--bad);color:var(--bad)}
+.cal-j small{font-size:9px;font-weight:600;color:var(--muted);line-height:1;letter-spacing:-.2px}.cal-j.dec small{color:var(--bad)}
 .cal-j i{display:flex;gap:3px;height:10px;align-items:center}
 .cal-j i b,.cal-leg b{display:inline-block;width:7px;height:7px;border-radius:50%}
 .pt-in{background:var(--accent)}.pt-out{background:var(--bad)}.pt-vir{background:#5b8def}.pt-dec{background:color-mix(in srgb,var(--bad) 40%,transparent);outline:1px solid var(--bad)}
@@ -409,49 +410,57 @@ const basculeBudget=v=>`<div class="sens" role="radiogroup" aria-label="Affichag
 function lierBascule(){ app.querySelectorAll("[name=b-vue]").forEach(x=>x.onchange=()=>{ try{ localStorage.setItem("bc_budget_vue",x.value); }catch(e){} ecranBudget(); }); }
 let calDecal=0, calJour=null; // mois affiché (0 = ce mois-ci) et jour touché
 // Ce qui passe chaque jour d'un mois : le passé vient de l'historique, l'avenir des mouvements réguliers
-function evtsMois(an,mo){
-  const deb=new Date(an,mo,1), fin=new Date(an,mo+1,0,23,59), auj=aujourdhui(), res={};
+function evtsMois(an,mo,ids){ // ids : comptes regardés
+  const deb=new Date(an,mo,1), fin=new Date(an,mo+1,0,23,59), auj=aujourdhui(), res={}, dans=id=>ids.includes(id);
   const aj=(d,x)=>{ const k=iso(d); (res[k]=res[k]||[]).push(x); };
-  F.operations.filter(o=>o.type==="auto").forEach(o=>{ const d=new Date(o.date); if(d<deb||d>fin) return; const c=F.comptes.find(x=>x.id===o.compteId); if(!c) return;
+  F.operations.filter(o=>o.type==="auto"&&dans(o.compteId)).forEach(o=>{ const d=new Date(o.date); if(d<deb||d>fin) return; const c=F.comptes.find(x=>x.id===o.compteId); if(!c) return;
     aj(d,{lib:o.libelle,mt:o.montant,dev:c.devise,cpt:c.nom,sens:/[→←]/.test(o.libelle)?"vir":o.montant>=0?"in":"out",passe:true}); });
   F.reguliers.filter(actifR).forEach(r=>{ const c=F.comptes.find(x=>x.id===r.compteId); if(!c) return; const v=r.type==="virement"?F.comptes.find(x=>x.id===r.versId):null;
+    const depart=dans(r.compteId), arrivee=v&&dans(v.id); if(!depart&&!arrivee) return;
     occurrences(r,fin).forEach(d=>{ if(d<deb) return;
-      aj(d,{lib:r.libelle+(v?` → ${v.nom}`:""),mt:r.type==="revenu"?r.montant:-r.montant,dev:c.devise,cpt:c.nom,sens:r.type==="revenu"?"in":r.type==="virement"?"vir":"out",passe:false}); }); });
+      if(depart) aj(d,{lib:r.libelle+(v?` → ${v.nom}`:""),mt:r.type==="revenu"?r.montant:-r.montant,dev:c.devise,cpt:c.nom,sens:r.type==="revenu"?"in":r.type==="virement"?"vir":"out",passe:false});
+      else aj(d,{lib:r.libelle+` ← ${c.nom}`,mt:r.montant,dev:v.devise,cpt:v.nom,sens:"vir",passe:false}); }); });
   return res; }
-// Jours (à venir) où un compte courant serait à découvert
-function joursDecouvert(limite){
-  const res={}, solde={}, cs=F.comptes.filter(c=>!estEpargne(c)&&c.soldeDate); F.comptes.forEach(c=>solde[c.id]=c.solde);
+// Solde restant chaque jour (à venir) pour les comptes regardés, additionnés (en €) : sert au rouge du calendrier
+function soldesJour(ids,limite){
+  const res={}, solde={}; F.comptes.forEach(c=>solde[c.id]=c.solde);
   const evts=[]; F.reguliers.forEach(r=>{ if(!(r.compteId in solde)) return; occurrences(r,limite).forEach(d=>{
     if(r.type==="revenu") evts.push([d,r.compteId,r.montant]); else { evts.push([d,r.compteId,-r.montant]); if(r.type==="virement"&&r.versId in solde) evts.push([d,r.versId,r.montant]); } }); });
   evts.sort((a,b)=>a[0]-b[0]); let i=0;
+  const tot=()=>r2(ids.reduce((s,id)=>s+solde[id]*(TAUX_EUR[F.comptes.find(c=>c.id===id)?.devise]||1),0));
   for(let d=new Date(aujourdhui());d<=limite;d.setDate(d.getDate()+1)){ const fj=new Date(d); fj.setHours(23,59,59);
     while(i<evts.length&&evts[i][0]<=fj){ const [,id,m]=evts[i++]; solde[id]=r2(solde[id]+m); }
-    const neg=cs.filter(c=>solde[c.id]<0).map(c=>({nom:c.nom,v:solde[c.id],dev:c.devise})); if(neg.length) res[iso(d)]=neg; }
+    res[iso(d)]=tot(); }
   return res; }
+function compteCal(){ let v="tous"; try{ v=localStorage.getItem("bc_cal_compte")||"tous"; }catch(e){} return v==="tous"||F.comptes.some(c=>c.id===v)?v:"tous"; }
 function ecranCalendrier(){
   barreQui(); onglets("budget");
   const auj=aujourdhui(), m0=new Date(auj.getFullYear(),auj.getMonth()+calDecal,1), an=m0.getFullYear(), mo=m0.getMonth();
-  const ev=evtsMois(an,mo), dec=joursDecouvert(new Date(an,mo+1,0)), nbJ=new Date(an,mo+1,0).getDate(), dec0=(m0.getDay()+6)%7;
+  const choix=compteCal(), cc=F.comptes.find(c=>c.id===choix), ids=cc?[cc.id]:F.comptes.filter(c=>!estEpargne(c)&&c.soldeDate).map(c=>c.id);
+  const ev=evtsMois(an,mo,ids), sj=soldesJour(ids,new Date(an,mo+1,0)), nbJ=new Date(an,mo+1,0).getDate(), dec0=(m0.getDay()+6)%7;
   if(!calJour||calJour.slice(0,7)!==iso(m0).slice(0,7)) calJour=calDecal===0?iso(auj):iso(m0);
   const minDecal=(ANNEE_MIN_Q-auj.getFullYear())*12-auj.getMonth();
   const tot=s=>r2(Object.values(ev).flat().filter(x=>x.sens===s).reduce((a,x)=>a+Math.abs(x.mt)*(TAUX_EUR[x.dev]||1),0));
   let cases=""; for(let k=0;k<dec0;k++) cases+=`<span class="cal-vide"></span>`;
   for(let j=1;j<=nbJ;j++){ const k=iso(new Date(an,mo,j)), l=ev[k]||[], pts=["in","out","vir"].filter(sn=>l.some(x=>x.sens===sn));
-    cases+=`<button class="cal-j ${k===iso(auj)?"auj":""} ${k===calJour?"sel":""} ${dec[k]?"dec":""} ${k<iso(auj)?"passe":""}" data-j="${k}" aria-label="${j} ${MOIS_FR[mo]}${l.length?`, ${l.length} mouvement${l.length>1?"s":""}`:""}${dec[k]?", découvert":""}"><span>${j}</span><i>${pts.map(sn=>`<b class="pt-${sn}"></b>`).join("")}</i></button>`; }
-  const lj=ev[calJour]||[], dj=dec[calJour], dSel=new Date(calJour+"T12:00");
+    cases+=`<button class="cal-j ${k===iso(auj)?"auj":""} ${k===calJour?"sel":""} ${sj[k]<0?"dec":""} ${k<iso(auj)?"passe":""}" data-j="${k}" aria-label="${j} ${MOIS_FR[mo]}${l.length?`, ${l.length} mouvement${l.length>1?"s":""}`:""}${sj[k]!=null?`, reste ${montant(sj[k])}`:""}"><span>${j}</span>${sj[k]!=null?`<small class="num">${Math.round(sj[k]).toLocaleString("fr-FR").replace(/\s/g," ")}</small>`:""}<i>${pts.map(sn=>`<b class="pt-${sn}"></b>`).join("")}</i></button>`; }
+  const lj=ev[calJour]||[], rj=sj[calJour], dSel=new Date(calJour+"T12:00");
   app.innerHTML=`<h1 style="margin-bottom:14px">Budget du mois</h1>${basculeBudget("cal")}
+    <label class="sr" for="cal-cpt">Compte</label><select id="cal-cpt" class="mini" style="margin:0 0 12px;width:100%;max-width:none;display:block">${[["tous","🌐 Tous les comptes (global)"],...F.comptes.filter(c=>!estEpargne(c)).map(c=>[c.id,`${TYPES[c.type]?.[0]||""} ${c.nom}`])].map(([k,t])=>`<option value="${k}" ${k===choix?"selected":""}>${h(t)}</option>`).join("")}</select>
     <div class="card">
       <div class="barre-comptes" style="margin:0 0 10px"><button class="btn petit" id="cal-prec" ${calDecal<=minDecal?"disabled":""} aria-label="Mois précédent">‹</button><h2 style="margin:0;flex:1;text-align:center">${MOIS_FR[mo]} ${an}</h2><button class="btn petit" id="cal-suiv" ${calDecal>=6?"disabled":""} aria-label="Mois suivant">›</button></div>
       <div class="cal-grille" aria-hidden="true">${["L","M","M","J","V","S","D"].map(x=>`<span class="cal-t">${x}</span>`).join("")}</div>
       <div class="cal-grille">${cases}</div>
-      <div class="cal-leg" aria-hidden="true"><span><b class="pt-in"></b>Rentrée</span><span><b class="pt-out"></b>Sortie</span><span><b class="pt-vir"></b>Virement</span><span><b class="pt-dec"></b>Découvert</span></div>
+      <div class="cal-leg" aria-hidden="true"><span><b class="pt-in"></b>Rentrée</span><span><b class="pt-out"></b>Sortie</span><span><b class="pt-vir"></b>Virement</span><span><b class="pt-dec"></b>${cc?"Compte":"Total"} négatif</span></div>
       <div class="bilan" style="margin-top:12px"><div><span class="s">Rentrées du mois</span><b class="num" style="color:var(--accent)">+${montant(tot("in"))}</b></div><div><span class="s">Sorties du mois</span><b class="num">−${montant(tot("out"))}</b></div></div></div>
     <div class="card"><h2 style="margin:0 0 8px">${dSel.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"}).replace(/^./,x=>x.toUpperCase())}</h2>
-      ${dj?`<p class="alerte-dec" style="max-width:none;margin:0 0 8px;font-size:14px">⚠️ À découvert ce jour-là : ${dj.map(x=>`${h(x.nom)} ${montant(x.v,x.dev)}`).join(" · ")}</p>`:""}
+      ${rj!=null?`<div class="reste niv-${niveau(rj)}" style="margin:0 0 10px"><span>${cc?`Reste sur ${h(cc.nom)}`:"Reste sur les comptes"} le soir</span><b class="num">${montant(rj,cc?.devise)}</b></div>`:""}
+      ${rj<0?`<p class="alerte-dec" style="max-width:none;margin:0 0 8px;font-size:14px">⚠️ ${cc?"Le compte":"L'ensemble des comptes"} serait à découvert ce jour-là</p>`:""}
       ${lj.map(x=>`<div class="ligne"><span class="ic" aria-hidden="true">${x.sens==="in"?"💼":x.sens==="vir"?"🔁":"📌"}</span><div class="mid"><b>${h(x.lib)}</b><div class="s">${h(x.cpt)}${x.passe?" · passé":""}</div></div><b class="num" style="color:${x.sens==="in"?"var(--accent)":"inherit"}">${x.mt>=0?"+":"−"}${montant(Math.abs(x.mt),x.dev)}</b></div>`).join("")
         ||'<p class="hint" style="margin:0">Rien de prévu ce jour-là.</p>'}</div>
-    <p class="hint" style="text-align:center">Touchez un jour pour voir ce qui passe. Les jours en rouge, un compte serait à découvert.</p>`;
+    <p class="hint" style="text-align:center">Le petit chiffre de chaque jour, c'est ce qui reste ${cc?"sur ce compte":"en tout sur vos comptes courants"} le soir. Le jour devient rouge seulement si ${cc?"le compte":"le total"} passe en négatif.</p>`;
   lierBascule();
+  document.getElementById("cal-cpt").onchange=e=>{ try{ localStorage.setItem("bc_cal_compte",e.target.value); }catch(_){} ecranCalendrier(); };
   document.getElementById("cal-prec").onclick=()=>{ calDecal--; calJour=null; ecranCalendrier(); };
   document.getElementById("cal-suiv").onclick=()=>{ calDecal++; calJour=null; ecranCalendrier(); };
   app.querySelectorAll("[data-j]").forEach(b=>b.onclick=()=>{ calJour=b.dataset.j; const y=window.scrollY; ecranCalendrier(); window.scrollTo(0,y); });
